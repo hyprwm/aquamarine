@@ -647,13 +647,32 @@ bool Aquamarine::CDRMAtomicImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
         // Reuse the staged blobs; rolling back the original request here would
         // destroy them before the retry can submit them. Latch the workaround
         // only if dropping max_bpc actually helps.
+        const auto stagedAtomic = data.atomic;
         connector->maxBpcFailed = true;
         retry.emplace(backend);
         retry->addConnector(connector, data);
         ok = retry->commit(flags);
-        if (!ok)
+        if (!ok) {
             connector->maxBpcFailed = false;
-    } else if (!ok && data.modeset) {
+            data.atomic             = stagedAtomic;
+            retry.reset();
+        }
+    }
+
+    // If a modeset failed with PAGE_FLIP_EVENT, retry without PAGE_FLIP_EVENT.
+    // Some drivers (notably nvidia-drm) reject atomic modeset commits requesting
+    // a page-flip completion event when an earlier flip is still pending in the kernel.
+    // Make the retry (and any subsequent all-head retry) blocking so the modeset has
+    // completed before commitState() reports presentation without a flip event.
+    if (!ok && data.modeset && (flags & DRM_MODE_PAGE_FLIP_EVENT)) {
+        backend->log(AQ_LOG_DEBUG, "atomic drm: modeset with PAGE_FLIP_EVENT failed, retrying without PAGE_FLIP_EVENT");
+        flags &= ~(DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK);
+        data.flags &= ~DRM_MODE_PAGE_FLIP_EVENT;
+        data.blocking = true;
+        ok            = request.commit(flags);
+    }
+
+    if (!ok && data.modeset) {
         // Display resources are allocated globally, so retry with every head
         // restated before letting the caller fall back to a lesser mode.
         retry.emplace(backend);
