@@ -1988,7 +1988,7 @@ void Aquamarine::SDRMConnector::recheckCRTCProps() {
                           std::format("drm: connector {} crtc is {} of vrr: props.vrr_capable -> {}, crtc->props.vrr_enabled -> {}", szName, (canDoVrr ? "capable" : "incapable"),
                                       props.values.vrr_capable, crtc->props.values.vrr_enabled));
 
-    output->supportsExplicit = backend->drmProps.supportsTimelines && crtc->props.values.out_fence_ptr && crtc->primary->props.values.in_fence_fd;
+    output->supportsExplicit = backend->atomic && backend->drmProps.supportsTimelines && crtc->props.values.out_fence_ptr && crtc->primary->props.values.in_fence_fd;
 
     backend->backend->log(AQ_LOG_DEBUG, std::format("drm: Explicit sync {}", output->supportsExplicit ? "supported" : "unsupported"));
 
@@ -2398,6 +2398,12 @@ bool Aquamarine::CDRMOutput::prepareAsyncCommitData(const COutputState::CSnapsho
 
     SP<CDRMFB> drmFB;
     if (backend->shouldBlit()) {
+        static const bool NO_EXPLICIT = envEnabled("AQ_MGPU_NO_EXPLICIT");
+        if (NO_EXPLICIT || !supportsExplicit) {
+            requiresSync = true;
+            return false;
+        }
+
         if (!backend->rendererState.renderer) {
             backend->log(AQ_LOG_DEBUG, "drm: No renderer attached to backend when required for asynchronous blitting, initializing");
             if (!backend->initMgpu() || !backend->rendererState.renderer || !backend->rendererState.allocator) {
@@ -2450,8 +2456,7 @@ bool Aquamarine::CDRMOutput::prepareAsyncCommitData(const COutputState::CSnapsho
             return false;
         }
 
-        static const bool NO_EXPLICIT = envEnabled("AQ_MGPU_NO_EXPLICIT");
-        if (!BLIT.syncFD || NO_EXPLICIT || !supportsExplicit) {
+        if (!BLIT.syncFD) {
             requiresSync = true;
             return false;
         }
@@ -2672,6 +2677,21 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
         return buf;
     };
 
+    bool       attachBlitFence = false;
+    bool       clearInFence    = false;
+    const auto applyBlitSync   = [&](const CDRMRenderer::SBlitResult& blitResult, bool wantExplicit) {
+        // Replace any incoming client fence with the blit's completion fence regardless of
+        // whether the incoming commit carried EXPLICIT_IN_FENCE: an mGPU blit renders into
+        // a fresh destination buffer that KMS must not scan out before the blit finishes.
+        if (wantExplicit && blitResult.syncFD.has_value()) {
+            data.outputState.explicitInFence = blitResult.syncFD.value();
+            attachBlitFence                  = true;
+        } else {
+            data.outputState.explicitInFence = -1;
+            clearInFence                     = true;
+        }
+    };
+
     if (STATE.buffer && STATE.enabled) {
         TRACE(backend->backend->log(AQ_LOG_TRACE, "drm: Committed a buffer, updating state"));
 
@@ -2694,23 +2714,21 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
             if (!NEWAQBUF)
                 return false;
 
+            static const bool NO_EXPLICIT   = envEnabled("AQ_MGPU_NO_EXPLICIT");
+            const bool        WANT_EXPLICIT = !NO_EXPLICIT && supportsExplicit;
+
             SP<Aquamarine::CDRMRenderer> primaryRenderer;
             if (backend->primary)
                 primaryRenderer = backend->primary->rendererState.renderer;
             auto blitResult = backend->rendererState.renderer->blit(
-                STATE.buffer, NEWAQBUF, primaryRenderer, (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) ? STATE.explicitInFence : -1);
+                STATE.buffer, NEWAQBUF, primaryRenderer,
+                (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) ? STATE.explicitInFence : -1, WANT_EXPLICIT);
             if (!blitResult.success) {
                 backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but blit failed");
                 return false;
             }
 
-            // replace the explicit in fence if the blitting backend returned one, otherwise discard old. Passed fence from the client is wrong.
-            // if the commit doesn't have an explicit fence, don't use the one we created, just fallback to implicit
-            static auto NO_EXPLICIT = envEnabled("AQ_MGPU_NO_EXPLICIT");
-            if (blitResult.syncFD.has_value() && !NO_EXPLICIT && (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE))
-                data.outputState.explicitInFence = blitResult.syncFD.value();
-            else
-                data.outputState.explicitInFence = -1;
+            applyBlitSync(blitResult, WANT_EXPLICIT);
 
             drmFB = CDRMFB::create(NEWAQBUF, backend, nullptr); // will return attachment if present
         } else {
@@ -2736,17 +2754,18 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
                 if (!NEWAQBUF)
                     return false;
 
+                static const bool NO_EXPLICIT   = envEnabled("AQ_MGPU_NO_EXPLICIT");
+                const bool        WANT_EXPLICIT = !NO_EXPLICIT && supportsExplicit;
+
                 auto blitResult = primaryRenderer->blit(STATE.buffer, NEWAQBUF, nullptr,
-                                                        (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) ? STATE.explicitInFence : -1);
+                                                        (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) ? STATE.explicitInFence : -1,
+                                                        WANT_EXPLICIT);
                 if (!blitResult.success) {
                     backend->backend->log(AQ_LOG_ERROR, "drm: evdi: primary blit into dumb buffer failed");
                     return false;
                 }
 
-                if (blitResult.syncFD.has_value() && (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE))
-                    data.outputState.explicitInFence = blitResult.syncFD.value();
-                else
-                    data.outputState.explicitInFence = -1;
+                applyBlitSync(blitResult, WANT_EXPLICIT);
 
                 drmFB = CDRMFB::create(NEWAQBUF, backend, nullptr);
             }
@@ -2805,6 +2824,10 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
     data.test      = onlyTest;
     data.enabled   = STATE.enabled;
     data.committed = COMMITTED;
+    if (attachBlitFence)
+        data.committed |= COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE;
+    else if (clearInFence)
+        data.committed &= ~COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE;
     if (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_DAMAGE)
         data.damage = STATE.damage.copy();
     if (MODE->modeInfo.has_value())
@@ -2969,7 +2992,7 @@ bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotsp
             SP<Aquamarine::CDRMRenderer> primaryRenderer;
             if (backend->primary)
                 primaryRenderer = backend->primary->rendererState.renderer;
-            if (!backend->rendererState.renderer->blit(buffer, NEWAQBUF, primaryRenderer).success) {
+            if (!backend->rendererState.renderer->blit(buffer, NEWAQBUF, primaryRenderer, -1, false).success) {
                 backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but cursor blit failed");
                 return false;
             }

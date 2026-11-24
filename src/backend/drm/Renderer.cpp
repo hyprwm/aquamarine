@@ -2,8 +2,10 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include "Math.hpp"
 #include "Shared.hpp"
@@ -821,6 +823,17 @@ bool             CDRMRenderer::readBuffer(Hyprutils::Memory::CSharedPointer<IBuf
     return true;
 }
 
+static bool waitOnSyncFD(int fd) {
+    pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
+    while (true) {
+        const int RET = poll(&pfd, 1, 1000);
+        if (RET >= 0)
+            return RET > 0;
+        if (errno != EINTR)
+            return false;
+    }
+}
+
 void CDRMRenderer::waitOnSync(int fd) {
     TRACE(backend->log(AQ_LOG_TRACE, std::format("EGL (waitOnSync): attempting to wait on fd {}", fd)));
 
@@ -828,6 +841,7 @@ void CDRMRenderer::waitOnSync(int fd) {
     int                   dupFd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (dupFd < 0) {
         backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to dup fd for wait");
+        waitOnSyncFD(fd);
         return;
     }
 
@@ -840,6 +854,7 @@ void CDRMRenderer::waitOnSync(int fd) {
         TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to create an egl sync for explicit"));
         if (dupFd >= 0)
             close(dupFd);
+        waitOnSyncFD(fd);
         return;
     }
 
@@ -849,6 +864,7 @@ void CDRMRenderer::waitOnSync(int fd) {
             TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to destroy sync"));
 
         TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to wait on the sync object"));
+        waitOnSyncFD(fd);
         return;
     }
 
@@ -940,7 +956,7 @@ void CDRMRenderer::clearBuffer(IBuffer* buf) {
     proc.eglDestroyImageKHR(egl.display, rboImage);
 }
 
-CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, SP<CDRMRenderer> primaryRenderer, int waitFD) {
+CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, SP<CDRMRenderer> primaryRenderer, int waitFD, bool exportSync) {
     if (!from || !to) {
         backend->log(AQ_LOG_ERROR, "EGL (blit): null source or destination buffer");
         return {};
@@ -1174,8 +1190,20 @@ CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, S
 
     // get an explicit sync fd for the secondary gpu.
     // when we pass buffers between gpus we should always use explicit sync,
-    // as implicit is not guaranteed at all
-    int explicitFD = recreateBlitSync();
+    // as implicit is not guaranteed at all.
+    // if no explicit fence can be exported (or the caller won't attach one to KMS),
+    // drain the blit on the GPU so KMS cannot scan out the destination mid-draw.
+    int explicitFD = exportSync ? recreateBlitSync() : -1;
+    if (explicitFD == -1) {
+        if (exportSync) {
+            static bool warned = false;
+            if (!warned) {
+                backend->log(AQ_LOG_WARNING, "EGL (blit): failed to export explicit fence, falling back to CPU glFinish()");
+                warned = true;
+            }
+        }
+        GLCALL(glFinish());
+    }
 
     GLCALL(glBindFramebuffer(GL_FRAMEBUFFER, 0));
     GLCALL(glBindRenderbuffer(GL_RENDERBUFFER, 0));
