@@ -613,7 +613,8 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
         }
     }
 
-    recheckOutputs();
+    recheckConnectors();
+    recheckCRTCs();
 
     backend->log(AQ_LOG_DEBUG, "drm: Rescanned connectors");
 
@@ -695,6 +696,8 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
         if (!impl->commit(c, data))
             backend->log(AQ_LOG_ERROR, std::format("drm: crtc {} failed restore", c->crtc->id));
     }
+
+    connectNewOutputs();
 
     for (auto const& c : noMode) {
         if (!c->output)
@@ -1200,6 +1203,12 @@ void Aquamarine::CDRMBackend::markRedundantTiles() {
 }
 
 void Aquamarine::CDRMBackend::recheckOutputs() {
+    recheckConnectors();
+    recheckCRTCs();
+    connectNewOutputs();
+}
+
+void Aquamarine::CDRMBackend::recheckConnectors() {
     scanConnectors();
     markRedundantTiles();
 
@@ -1216,9 +1225,9 @@ void Aquamarine::CDRMBackend::recheckOutputs() {
             conn->disconnect();
         }
     }
+}
 
-    recheckCRTCs();
-
+void Aquamarine::CDRMBackend::connectNewOutputs() {
     // now that crtcs are assigned, connect outputs
     for (const auto& conn : connectors) {
         if (conn->status == DRM_MODE_CONNECTED && !conn->output && !conn->tilingRedundant) {
