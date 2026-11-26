@@ -65,23 +65,28 @@ bool Aquamarine::CDRMLegacyImpl::commitInternal(Hyprutils::Memory::CSharedPointe
         }
     }
 
-    if (data.committed & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_ADAPTIVE_SYNC) {
-        if (STATE.adaptiveSync && !connector->canDoVrr) {
+    if (!enable && data.modeset && connector->output)
+        connector->output->vrrActive = false;
+
+    if ((enable && data.modeset) || (data.committed & COutputState::AQ_OUTPUT_STATE_ADAPTIVE_SYNC)) {
+        const bool vrr = enable && data.outputState.adaptiveSync;
+        if (vrr && (!connector->canDoVrr || !connector->crtc->props.values.vrr_enabled)) {
             connector->backend->backend->log(AQ_LOG_ERROR, std::format("legacy drm: connector {} can't do vrr", connector->id));
             return false;
         }
 
         if (connector->crtc->props.values.vrr_enabled) {
             if (auto ret =
-                    drmModeObjectSetProperty(backend->gpu->fd, connector->crtc->id, DRM_MODE_OBJECT_CRTC, connector->crtc->props.values.vrr_enabled, (uint64_t)STATE.adaptiveSync);
+                    drmModeObjectSetProperty(backend->gpu->fd, connector->crtc->id, DRM_MODE_OBJECT_CRTC, connector->crtc->props.values.vrr_enabled, (uint64_t)vrr);
                 ret) {
-                connector->backend->backend->log(AQ_LOG_ERROR, std::format("legacy drm: drmModeObjectSetProperty: vrr -> {} failed: {}", STATE.adaptiveSync, strerror(-ret)));
+                connector->backend->backend->log(AQ_LOG_ERROR, std::format("legacy drm: drmModeObjectSetProperty: vrr -> {} failed: {}", vrr, strerror(-ret)));
                 return false;
             }
+            if (connector->output)
+                connector->output->vrrActive = vrr;
         }
 
-        connector->output->vrrActive = STATE.adaptiveSync;
-        connector->backend->backend->log(AQ_LOG_DEBUG, std::format("legacy drm: connector {} vrr -> {}", connector->id, STATE.adaptiveSync));
+        connector->backend->backend->log(AQ_LOG_DEBUG, std::format("legacy drm: connector {} vrr -> {}", connector->id, vrr));
     }
 
     // TODO: gamma
@@ -151,7 +156,7 @@ bool Aquamarine::CDRMLegacyImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
     if (!testInternal(connector, data))
         return false;
 
-    return data.test && commitInternal(connector, data);
+    return data.test || commitInternal(connector, data);
 }
 
 bool Aquamarine::CDRMLegacyImpl::reset() {
