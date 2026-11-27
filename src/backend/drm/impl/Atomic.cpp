@@ -10,6 +10,7 @@
 #include <optional>
 #include "../Mode.hpp"
 #include "Shared.hpp"
+#include "../Props.hpp"
 #include "aquamarine/output/Output.hpp"
 
 using namespace Aquamarine;
@@ -466,6 +467,10 @@ bool Aquamarine::CDRMAtomicImpl::prepareConnector(Hyprutils::Memory::CSharedPoin
             if (auto current = connector->getCurrentMode()) {
                 data.atomic.blobbed = !sameModeTimings(*current, data.modeInfo);
                 free(current);
+            }
+            if (!data.atomic.blobbed && connector->props.values.link_status) {
+                uint64_t status = 0;
+                data.atomic.blobbed = getDRMProp(connector->backend->gpu->fd, connector->id, connector->props.values.link_status, &status) && status == DRM_MODE_LINK_STATUS_BAD;
             }
         }
         if (enable && data.atomic.blobbed) {
