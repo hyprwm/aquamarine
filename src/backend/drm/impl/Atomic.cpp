@@ -80,17 +80,6 @@ bool Aquamarine::CDRMAtomicRequest::restateConnectors(SP<SDRMConnector> self) {
         add(c->crtc->id, c->crtc->props.values.active, 1);
         add(c->id, c->props.values.crtc_id, c->crtc->id);
 
-        // A head that has not scanned out yet has no buffer to restate; its
-        // existing plane state carries over untouched, which is what we want.
-        if (c->crtc->primary && c->crtc->primary->front) {
-            // planeProps reads per-connector state off `conn`, so point it at the
-            // head we are restating rather than ours.
-            const auto saved = conn;
-            conn             = c;
-            planeProps(c->crtc->primary, c->crtc->primary->front, c->crtc->id, {}, c->atomic.colorRange);
-            conn = saved;
-        }
-
         any = true;
     }
 
@@ -635,7 +624,9 @@ bool Aquamarine::CDRMAtomicImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
         ok = retry->commit(flags);
         if (!ok)
             connector->maxBpcFailed = false;
-    } else if (!ok && data.modeset) {
+    }
+
+    if (!ok && data.modeset) {
         // Display resources are allocated globally, so retry with every head
         // restated before letting the caller fall back to a lesser mode.
         retry.emplace(backend);
