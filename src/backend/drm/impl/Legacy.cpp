@@ -150,7 +150,7 @@ bool Aquamarine::CDRMLegacyImpl::commitInternal(Hyprutils::Memory::CSharedPointe
 
 bool Aquamarine::CDRMLegacyImpl::testInternal(Hyprutils::Memory::CSharedPointer<SDRMConnector> connector, SDRMConnectorCommitData& data) {
     const auto& hdr = data.outputState.hdrMetadata.hdmi_metadata_type1;
-    return !data.enabled || (!hdr.eotf && !hdr.max_display_mastering_luminance);
+    return !data.enabled || (!hdr.eotf && !hdr.max_display_mastering_luminance && !data.outputState.wideColorGamut);
 }
 
 bool Aquamarine::CDRMLegacyImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMConnector> connector, SDRMConnectorCommitData& data) {
