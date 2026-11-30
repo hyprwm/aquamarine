@@ -291,7 +291,7 @@ std::optional<std::vector<std::pair<uint64_t, bool>>> CDRMRenderer::getModsForFo
     mods.resize(len);
     external.resize(len);
 
-    if (!proc.eglQueryDmaBufModifiersEXT(egl.display, format, len, mods.data(), external.data(), &len) || len < 0 || len > static_cast<EGLint>(mods.size())) {
+    if (!proc.eglQueryDmaBufModifiersEXT(egl.display, format, len, mods.data(), external.data(), &len) || len < 0 || len > sc<EGLint>(mods.size())) {
         backend->log(AQ_LOG_ERROR, std::format("EGL: eglQueryDmaBufModifiersEXT failed for format {}", fourccToName(format)));
         return std::nullopt;
     }
@@ -330,7 +330,7 @@ bool CDRMRenderer::initDRMFormats() {
     }
     formats.resize(len);
 
-    if (!proc.eglQueryDmaBufFormatsEXT(egl.display, len, formats.data(), &len) || len < 0 || len > static_cast<EGLint>(formats.size())) {
+    if (!proc.eglQueryDmaBufFormatsEXT(egl.display, len, formats.data(), &len) || len < 0 || len > sc<EGLint>(formats.size())) {
         backend->log(AQ_LOG_ERROR, "EGL: Failed to query formats");
         return false;
     }

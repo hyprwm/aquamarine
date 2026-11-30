@@ -712,7 +712,7 @@ bool Aquamarine::CDRMBackend::checkFeatures() {
     if (drmGetCap(gpu->fd, DRM_CAP_CURSOR_HEIGHT, &curH))
         curH = 64;
 
-    drmProps.cursorSize = Hyprutils::Math::Vector2D{static_cast<double>(curW), static_cast<double>(curH)};
+    drmProps.cursorSize = Hyprutils::Math::Vector2D{sc<double>(curW), sc<double>(curH)};
 
     uint64_t cap = 0;
     if (drmGetCap(gpu->fd, DRM_CAP_PRIME, &cap) || !(cap & DRM_PRIME_CAP_IMPORT)) {
@@ -1757,7 +1757,7 @@ SP<SDRMCRTC> Aquamarine::SDRMConnector::getCurrentCRTC(const drmModeConnector* c
             backend->backend->log(AQ_LOG_ERROR, "drm: Failed to get CRTC_ID");
             return nullptr;
         }
-        crtcID = static_cast<uint32_t>(value);
+        crtcID = sc<uint32_t>(value);
     } else if (connector->encoder_id) {
         TRACE(backend->backend->log(AQ_LOG_TRACE, "drm: Using encoder_id for finding crtc"));
         auto encoder = drmModeGetEncoder(backend->gpu->fd, connector->encoder_id);
@@ -1816,7 +1816,7 @@ void Aquamarine::SDRMConnector::parseTileInfo() {
         return;
 
     size_t blobLen  = 0;
-    char*  blobData = static_cast<char*>(getDRMPropBlob(backend->gpu->fd, id, props.values.tile, &blobLen));
+    char*  blobData = sc<char*>(getDRMPropBlob(backend->gpu->fd, id, props.values.tile, &blobLen));
     if (!blobData || blobLen == 0) {
         free(blobData);
         return;
@@ -2082,7 +2082,7 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
     if (currentModeInfo)
         free(currentModeInfo);
 
-    output->physicalSize = {static_cast<double>(connector->mmWidth), static_cast<double>(connector->mmHeight)};
+    output->physicalSize = {sc<double>(connector->mmWidth), sc<double>(connector->mmHeight)};
 
     backend->backend->log(AQ_LOG_DEBUG, std::format("drm: Physical size {} (mm)", output->physicalSize));
 
@@ -2109,7 +2109,7 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
         backend->backend->log(AQ_LOG_ERROR, "drm: Failed to check max_bpc");
 
     size_t               edidLen  = 0;
-    uint8_t*             edidData = static_cast<uint8_t*>(getDRMPropBlob(backend->gpu->fd, id, props.values.edid, &edidLen));
+    uint8_t*             edidData = sc<uint8_t*>(getDRMPropBlob(backend->gpu->fd, id, props.values.edid, &edidLen));
 
     std::vector<uint8_t> edid{edidData, edidData + edidLen};
     auto                 parsedEDID = parseEDID(edid);
@@ -3540,8 +3540,8 @@ void Aquamarine::SDRMConnectorCommitData::calculateMode(Hyprutils::Memory::CShar
 
     di_cvt_options options = {
         .red_blank_ver = DI_CVT_REDUCED_BLANKING_NONE,
-        .h_pixels      = static_cast<int>(MODE->pixelSize.x),
-        .v_lines       = static_cast<int>(MODE->pixelSize.y),
+        .h_pixels      = sc<int>(MODE->pixelSize.x),
+        .v_lines       = sc<int>(MODE->pixelSize.y),
         .ip_freq_rqd   = MODE->refreshRate ? MODE->refreshRate / 1000.0 : 60.0,
     };
     di_cvt_timing timing;
@@ -3554,19 +3554,19 @@ void Aquamarine::SDRMConnectorCommitData::calculateMode(Hyprutils::Memory::CShar
     uint16_t vsync_end   = vsync_start + timing.v_sync;
 
     modeInfo = drmModeModeInfo{
-        .clock       = static_cast<uint32_t>(std::round(timing.act_pixel_freq * 1000)),
-        .hdisplay    = static_cast<uint16_t>(MODE->pixelSize.x),
+        .clock       = sc<uint32_t>(std::round(timing.act_pixel_freq * 1000)),
+        .hdisplay    = sc<uint16_t>(MODE->pixelSize.x),
         .hsync_start = hsync_start,
         .hsync_end   = hsync_end,
-        .htotal      = static_cast<uint16_t>(hsync_end + timing.h_back_porch),
-        .vdisplay    = static_cast<uint16_t>(timing.v_lines_rnd),
+        .htotal      = sc<uint16_t>(hsync_end + timing.h_back_porch),
+        .vdisplay    = sc<uint16_t>(timing.v_lines_rnd),
         .vsync_start = vsync_start,
         .vsync_end   = vsync_end,
-        .vtotal      = static_cast<uint16_t>(vsync_end + timing.v_back_porch),
-        .vrefresh    = static_cast<uint32_t>(std::round(timing.act_frame_rate)),
+        .vtotal      = sc<uint16_t>(vsync_end + timing.v_back_porch),
+        .vrefresh    = sc<uint32_t>(std::round(timing.act_frame_rate)),
         .flags       = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_PVSYNC,
     };
-    snprintf(modeInfo.name, sizeof(modeInfo.name), "%dx%d", static_cast<int>(MODE->pixelSize.x), static_cast<int>(MODE->pixelSize.y));
+    snprintf(modeInfo.name, sizeof(modeInfo.name), "%dx%d", sc<int>(MODE->pixelSize.x), sc<int>(MODE->pixelSize.y));
 
     TRACE(connector->backend->log(AQ_LOG_TRACE,
                                   std::format("drm: calculateMode: modeline dump: {} {} {} {} {} {} {} {} {} {} {}", modeInfo.clock, modeInfo.hdisplay, modeInfo.hsync_start,
