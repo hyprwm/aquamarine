@@ -156,9 +156,11 @@ void Aquamarine::CHeadlessBackend::onReady() {
 
 std::vector<SDRMFormat> Aquamarine::CHeadlessBackend::getRenderFormats() {
     for (const auto& impl : backend->getImplementations()) {
-        if (impl->type() != AQ_BACKEND_DRM || impl->getRenderableFormats().empty())
+        if (impl->type() != AQ_BACKEND_DRM)
             continue;
-        return impl->getRenderableFormats();
+        auto formats = impl->getRenderableFormats();
+        if (!formats.empty())
+            return formats;
     }
 
     // A nested compositor allocates on its parent Wayland device. Reuse
