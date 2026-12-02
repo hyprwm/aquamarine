@@ -2391,8 +2391,6 @@ bool Aquamarine::CDRMOutput::test() {
         return commitState(true);
 
     const auto QUEUE_KEY = connector->crtc->id;
-    if (pendingAsyncCommit)
-        backend->cancelAsyncOutput(this, true);
     if (!backend->pauseCommitQueue(QUEUE_KEY))
         return false;
     CScopeGuard resume([this, QUEUE_KEY] { backend->resumeCommitQueue(QUEUE_KEY); });
