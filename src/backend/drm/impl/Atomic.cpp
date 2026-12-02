@@ -458,8 +458,8 @@ bool Aquamarine::CDRMAtomicImpl::prepareConnector(Hyprutils::Memory::CSharedPoin
                 free(current);
             }
             if (!data.atomic.blobbed && connector->props.values.link_status) {
-                uint64_t status = 0;
-                data.atomic.blobbed = getDRMProp(connector->backend->gpu->fd, connector->id, connector->props.values.link_status, &status) && status == DRM_MODE_LINK_STATUS_BAD;
+                uint64_t status     = 0;
+                data.atomic.blobbed = !getDRMProp(connector->backend->gpu->fd, connector->id, connector->props.values.link_status, &status) || status == DRM_MODE_LINK_STATUS_BAD;
             }
         }
         if (enable && data.atomic.blobbed) {
@@ -622,7 +622,8 @@ bool Aquamarine::CDRMAtomicImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
     // that touch max_bpc. Gate on maxBpcEmitted rather than the staged maxBpc value:
     // on cached page-flips max_bpc is skipped when unchanged, so an unrelated atomic
     // failure must not be misattributed to max_bpc and permanently latch maxBpcFailed.
-    if (!ok && data.atomic.maxBpcEmitted && !connector->maxBpcFailed) {
+    const bool retryWithoutMaxBpc = !ok && data.atomic.maxBpcEmitted && !connector->maxBpcFailed;
+    if (retryWithoutMaxBpc) {
         connector->backend->backend->log(AQ_LOG_WARNING, "drm: atomic commit failed with max_bpc set, retrying without max_bpc");
 
         // Reuse the staged blobs; rolling back the original request here would
@@ -632,7 +633,7 @@ bool Aquamarine::CDRMAtomicImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
         retry.emplace(backend);
         retry->addConnector(connector, data);
         ok = retry->commit(flags);
-        if (!ok)
+        if (!ok || data.test)
             connector->maxBpcFailed = false;
     }
 
@@ -650,6 +651,17 @@ bool Aquamarine::CDRMAtomicImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
                                          connector->szName));
         }
 
+        if (!ok)
+            retry.reset();
+    }
+
+    if (!ok && data.modeset && retryWithoutMaxBpc) {
+        connector->maxBpcFailed = true;
+        retry.emplace(backend);
+        retry->addConnector(connector, data);
+        ok = retry->restateConnectors(connector) && retry->commit(flags);
+        if (!ok || data.test)
+            connector->maxBpcFailed = false;
         if (!ok)
             retry.reset();
     }
