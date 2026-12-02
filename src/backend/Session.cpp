@@ -321,7 +321,7 @@ SP<CSession> Aquamarine::CSession::attempt(Hyprutils::Memory::CSharedPointer<CBa
     session->seatName = seatName;
 
     // dispatch any already pending events
-    session->dispatchPendingEventsAsync();
+    session->dispatchLibseatEvents();
 
     // ----------- Udev
 
