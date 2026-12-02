@@ -949,7 +949,7 @@ void Aquamarine::CDRMBackend::buildGlFormats(const std::vector<SGLFormat>& fmts)
         });
     }
 
-    glFormats = result;
+    glFormats = std::move(result);
 }
 
 void Aquamarine::CDRMBackend::recheckCRTCs(bool notifyReassigned) {
