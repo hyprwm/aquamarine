@@ -116,7 +116,6 @@ namespace Aquamarine {
         void clearBuffer(IBuffer* buf);
 
         struct SShader {
-            ~SShader();
             void   createVao();
 
             GLuint program = 0;

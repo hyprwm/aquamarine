@@ -182,23 +182,6 @@ static bool drmDeviceHasName(const drmDevice* device, const std::string& name) {
 
 // -------------------
 
-CDRMRenderer::SShader::~SShader() {
-    if (program == 0)
-        return;
-
-    if (shaderVao)
-        glDeleteVertexArrays(1, &shaderVao);
-
-    if (shaderVboPos)
-        glDeleteBuffers(1, &shaderVboPos);
-
-    if (shaderVboUv)
-        glDeleteBuffers(1, &shaderVboUv);
-
-    glDeleteProgram(program);
-    program = 0;
-}
-
 void CDRMRenderer::SShader::createVao() {
     const float fullVerts[] = {
         1, 0, // top right
@@ -395,19 +378,18 @@ Aquamarine::CDRMRenderer::~CDRMRenderer() {
     if (egl.lastBlitSyncFD >= 0)
         close(egl.lastBlitSyncFD);
 
-    if (egl.display)
-        eglMakeCurrent(egl.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (egl.display && egl.context != EGL_NO_CONTEXT) {
+        if (eglGetCurrentDisplay() == egl.display && eglGetCurrentContext() == egl.context)
+            eglMakeCurrent(egl.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 
-    if (egl.display && egl.context != EGL_NO_CONTEXT && egl.context != nullptr)
         eglDestroyContext(egl.display, egl.context);
+    }
 
     // without EGL_KHR_display_reference, eglTerminate destroys a display that may be shared
     // with other users of the same device in this process (e.g. the compositor's own EGL state),
     // invalidating their contexts. Only terminate when reference tracking is in effect.
     if (egl.display && exts.KHR_display_reference)
         eglTerminate(egl.display);
-
-    eglReleaseThread();
 }
 
 void CDRMRenderer::loadEGLAPI() {
