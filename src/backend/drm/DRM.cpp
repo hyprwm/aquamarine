@@ -2855,7 +2855,7 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
         data.flags    = onlyTest ? 0 : DRM_MODE_PAGE_FLIP_EVENT;
         ok            = connector->commitState(data);
 
-        if (!ok)
+        if (!ok && !onlyTest)
             connector->commitTainted = true;
     }
 
