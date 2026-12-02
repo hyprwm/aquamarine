@@ -2030,11 +2030,11 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
 
     backend->backend->log(AQ_LOG_DEBUG, std::format("drm: Connecting connector {}, {}", szName, crtc ? std::format("CRTC ID {}", crtc->id) : "no CRTC"));
 
-    output            = SP<CDRMOutput>(new CDRMOutput(szName, backend, self.lock()));
-    output->self      = output;
-    output->connector = self.lock();
+    output                      = SP<CDRMOutput>(new CDRMOutput(szName, backend, self.lock()));
+    output->self                = output;
+    output->connector           = self.lock();
     output->supportsHDRMetadata = backend->atomic && props.values.hdr_output_metadata;
-    output->supportsBT2020RGB = backend->atomic && props.values.Colorspace && colorspace.values.BT2020_RGB;
+    output->supportsBT2020RGB   = backend->atomic && props.values.Colorspace && colorspace.values.BT2020_RGB;
 
     backend->backend->log(AQ_LOG_DEBUG, "drm: Dumping detected modes:");
 
@@ -2831,8 +2831,8 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
     // so drivers without plane scaling (e.g. virtio-gpu) reject stale-size buffers,
     // making larger modes unreachable.
     // If the consumer already reconfigured the swapchain to the new size, attach a fresh buffer from it.
-    bool acquiredModesetBuffer = false;
-    const bool fenced = (data.committed & COutputState::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) && data.outputState.explicitInFence >= 0;
+    bool       acquiredModesetBuffer = false;
+    const bool fenced                = (data.committed & COutputState::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) && data.outputState.explicitInFence >= 0;
     if (!fenced && data.modeset && data.mainFB && swapchain && data.mainFB->buffer->size != MODE->pixelSize && swapchain->currentOptions().size == MODE->pixelSize) {
         if (auto newBuf = swapchain->next(nullptr); newBuf) {
             if (auto newFB = CDRMFB::create(newBuf, backend, nullptr); newFB && !newFB->dead) {
@@ -3616,12 +3616,13 @@ SP<CDRMLease> Aquamarine::CDRMLease::create(std::vector<SP<IOutput>> outputs) {
     }
 
     for (auto const& o : lease->outputs) {
-        o->lease = lease;
+        o->lease                                        = lease;
         o->connector->crtc->atomic.identityCTMInstalled = false;
     }
 
     lease->leaseFD = leaseFD;
     lease->backend = backend;
+    lease->active  = true;
 
     backend->log(AQ_LOG_DEBUG, std::format("drm lease: lease granted with lessee id {}", lease->lesseeID));
 
