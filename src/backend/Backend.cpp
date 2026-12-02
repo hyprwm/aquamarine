@@ -7,6 +7,7 @@
 #include <hyprutils/os/FileDescriptor.hpp>
 #include <algorithm>
 #include <ranges>
+#include <utility>
 #include <sys/timerfd.h>
 #include <ctime>
 #include <cstring>
@@ -258,7 +259,7 @@ const std::vector<SP<IBackendImplementation>>& Aquamarine::CBackend::getImplemen
 }
 
 void Aquamarine::CBackend::addIdleEvent(SP<std::function<void(void)>> fn) {
-    auto r = idle.pending.emplace_back(fn);
+    idle.pending.emplace_back(std::move(fn));
 
     updateIdleTimer();
 }
