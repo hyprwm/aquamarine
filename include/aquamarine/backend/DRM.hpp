@@ -59,7 +59,7 @@ namespace Aquamarine {
         uint32_t                                                 lesseeID = 0;
         Hyprutils::Memory::CWeakPointer<CDRMBackend>             backend;
         std::vector<Hyprutils::Memory::CWeakPointer<CDRMOutput>> outputs;
-        bool                                                     active = true;
+        bool                                                     active = false;
 
         struct {
             Hyprutils::Signal::CSignalT<> destroy;
@@ -198,11 +198,11 @@ namespace Aquamarine {
         } legacy;
 
         struct {
-            bool     ownModeID = false;
-            uint32_t modeID    = 0;
-            uint32_t gammaLut  = 0;
-            uint32_t ctm       = 0;
-            uint32_t hdr       = 0;
+            bool     ownModeID            = false;
+            uint32_t modeID               = 0;
+            uint32_t gammaLut             = 0;
+            uint32_t ctm                  = 0;
+            uint32_t hdr                  = 0;
             bool     identityCTMInstalled = false;
         } atomic;
 
