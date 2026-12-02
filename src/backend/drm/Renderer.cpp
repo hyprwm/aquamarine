@@ -806,8 +806,8 @@ constexpr GLenum PIXEL_BUFFER_FORMAT = GL_RGBA;
 bool             CDRMRenderer::readBuffer(Hyprutils::Memory::CSharedPointer<IBuffer> buf, std::span<uint8_t> out, GLenum format, uint32_t stride, int waitFD) {
     CEglContextGuard eglContext(*this);
     // Server-side waits only order commands in the current context, not the blitting GPU's context.
-    if (waitFD >= 0 && !CFileDescriptor::isReadable(waitFD))
-        waitOnSync(waitFD);
+    if (waitFD >= 0 && !CFileDescriptor::isReadable(waitFD) && !waitOnSync(waitFD))
+        return false;
 
     auto att = buf->attachments.get<CDRMRendererBufferOutputAttachment>();
     if (!att || att->renderer != self) {
@@ -851,14 +851,14 @@ bool             CDRMRenderer::readBuffer(Hyprutils::Memory::CSharedPointer<IBuf
     return true;
 }
 
-void CDRMRenderer::waitOnSync(int fd) {
+bool CDRMRenderer::waitOnSync(int fd) {
     TRACE(backend->log(AQ_LOG_TRACE, std::format("EGL (waitOnSync): attempting to wait on fd {}", fd)));
 
     std::array<EGLint, 3> attribs;
     int                   dupFd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (dupFd < 0) {
         backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to dup fd for wait");
-        return;
+        return false;
     }
 
     attribs[0] = EGL_SYNC_NATIVE_FENCE_FD_ANDROID;
@@ -868,9 +868,7 @@ void CDRMRenderer::waitOnSync(int fd) {
     EGLSyncKHR sync = proc.eglCreateSyncKHR(egl.display, EGL_SYNC_NATIVE_FENCE_ANDROID, attribs.data());
     if (sync == EGL_NO_SYNC_KHR) {
         TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to create an egl sync for explicit"));
-        if (dupFd >= 0)
-            close(dupFd);
-        return;
+        return false;
     }
 
     // we got a sync, now we just tell egl to wait before sampling
@@ -879,11 +877,13 @@ void CDRMRenderer::waitOnSync(int fd) {
             TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to destroy sync"));
 
         TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to wait on the sync object"));
-        return;
+        return false;
     }
 
     if (proc.eglDestroySyncKHR(egl.display, sync) != EGL_TRUE)
         TRACE(backend->log(AQ_LOG_TRACE, "EGL (waitOnSync): failed to destroy sync"));
+
+    return true;
 }
 
 int CDRMRenderer::recreateBlitSync() {
@@ -983,10 +983,8 @@ CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, S
         return {};
     }
 
-    if (waitFD >= 0 && !CFileDescriptor::isReadable(waitFD)) {
-        // wait on a provided explicit fence
-        waitOnSync(waitFD);
-    }
+    if (waitFD >= 0 && !CFileDescriptor::isReadable(waitFD) && !waitOnSync(waitFD))
+        return {};
 
     // firstly, get a texture from the from buffer
     // if it has an attachment, use that
