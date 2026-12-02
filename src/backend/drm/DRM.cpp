@@ -35,6 +35,7 @@ extern "C" {
 
 #include "Props.hpp"
 #include "FormatUtils.hpp"
+#include "Mode.hpp"
 #include "Shared.hpp"
 #include "hwdata.hpp"
 #include "Renderer.hpp"
@@ -2038,7 +2039,9 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
 
     backend->backend->log(AQ_LOG_DEBUG, "drm: Dumping detected modes:");
 
-    auto currentModeInfo = getCurrentMode();
+    const auto      currentModeInfo = getCurrentMode();
+    SP<SOutputMode> currentMode;
+    fallbackMode.reset();
 
     for (int i = 0; i < connector->count_modes; ++i) {
         auto& drmMode = connector->modes[i];
@@ -2054,25 +2057,21 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
         aqMode->preferred   = (drmMode.type & DRM_MODE_TYPE_PREFERRED);
         aqMode->modeInfo    = drmMode;
 
-        if (i == 1)
+        if (!fallbackMode || (aqMode->preferred && !fallbackMode->preferred))
             fallbackMode = aqMode;
 
         output->modes.emplace_back(aqMode);
 
-        if (currentModeInfo && std::memcmp(&drmMode, currentModeInfo, sizeof(drmModeModeInfo)) != 0) {
-            output->state->setMode(aqMode);
-
-            //uint64_t modeID = 0;
-            // getDRMProp(backend->gpu->fd, crtc->id, crtc->props.mode_id, &modeID);
-        }
+        if (!currentMode && currentModeInfo && sameModeTimings(drmMode, *currentModeInfo))
+            currentMode = aqMode;
 
         backend->backend->log(AQ_LOG_DEBUG,
                               std::format("drm: Mode {}: {}x{}@{:.2f}Hz {}", i, (int)aqMode->pixelSize.x, (int)aqMode->pixelSize.y, aqMode->refreshRate / 1000.0,
                                           aqMode->preferred ? " (preferred)" : ""));
     }
 
-    if (!currentModeInfo && fallbackMode)
-        output->state->setMode(fallbackMode);
+    if (fallbackMode)
+        output->state->setMode(currentMode ? currentMode : fallbackMode);
 
     if (currentModeInfo)
         free(currentModeInfo);
