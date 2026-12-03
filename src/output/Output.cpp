@@ -1,4 +1,5 @@
 #include <aquamarine/output/Output.hpp>
+#include <cstring>
 #include "Shared.hpp"
 
 #include <bit>
@@ -153,6 +154,8 @@ void Aquamarine::COutputState::rearm(const CSnapshot& snapshot) {
         internalState.committed |= property;
         if (property == AQ_OUTPUT_STATE_DAMAGE)
             internalState.damage.add(snapshot.m_state.damage);
+        if (property == AQ_OUTPUT_STATE_BUFFER && snapshot.m_explicitInFence.isValid())
+            internalState.buffer.reset();
     }
 }
 
@@ -171,43 +174,67 @@ void Aquamarine::COutputState::clearDamage() {
 }
 
 void Aquamarine::COutputState::setEnabled(bool enabled) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_ENABLED) && internalState.enabled == enabled)
+        return;
+
     internalState.enabled = enabled;
     markCommitted(AQ_OUTPUT_STATE_ENABLED);
 }
 
 void Aquamarine::COutputState::setAdaptiveSync(bool enabled) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_ADAPTIVE_SYNC) && internalState.adaptiveSync == enabled)
+        return;
+
     internalState.adaptiveSync = enabled;
     markCommitted(AQ_OUTPUT_STATE_ADAPTIVE_SYNC);
 }
 
 void Aquamarine::COutputState::setPresentationMode(eOutputPresentationMode mode) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_PRESENTATION_MODE) && internalState.presentationMode == mode)
+        return;
+
     internalState.presentationMode = mode;
     markCommitted(AQ_OUTPUT_STATE_PRESENTATION_MODE);
 }
 
 void Aquamarine::COutputState::setGammaLut(const std::vector<uint16_t>& lut) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_GAMMA_LUT) && internalState.gammaLut == lut)
+        return;
+
     internalState.gammaLut = lut;
     markCommitted(AQ_OUTPUT_STATE_GAMMA_LUT);
 }
 
 void Aquamarine::COutputState::setDeGammaLut(const std::vector<uint16_t>& lut) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_DEGAMMA_LUT) && internalState.degammaLut == lut)
+        return;
+
     internalState.degammaLut = lut;
     markCommitted(AQ_OUTPUT_STATE_DEGAMMA_LUT);
 }
 
 void Aquamarine::COutputState::setMode(Hyprutils::Memory::CSharedPointer<SOutputMode> mode) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_MODE) && internalState.mode.lock() == mode && !internalState.customMode)
+        return;
+
     internalState.mode       = mode;
     internalState.customMode = nullptr;
     markCommitted(AQ_OUTPUT_STATE_MODE);
 }
 
 void Aquamarine::COutputState::setCustomMode(Hyprutils::Memory::CSharedPointer<SOutputMode> mode) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_MODE) && !internalState.mode && internalState.customMode == mode)
+        return;
+
     internalState.mode.reset();
     internalState.customMode = mode;
     markCommitted(AQ_OUTPUT_STATE_MODE);
 }
 
 void Aquamarine::COutputState::setFormat(uint32_t drmFormat) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_FORMAT) && internalState.drmFormat == drmFormat)
+        return;
+
     internalState.drmFormat = drmFormat;
     markCommitted(AQ_OUTPUT_STATE_FORMAT);
 }
@@ -233,16 +260,25 @@ void Aquamarine::COutputState::resetExplicitFences() {
 }
 
 void Aquamarine::COutputState::setCTM(const Hyprutils::Math::Mat3x3& ctm) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_CTM) && internalState.ctm == ctm)
+        return;
+
     internalState.ctm = ctm;
     markCommitted(AQ_OUTPUT_STATE_CTM);
 }
 
 void Aquamarine::COutputState::setWideColorGamut(bool wcg) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_WCG) && internalState.wideColorGamut == wcg)
+        return;
+
     internalState.wideColorGamut = wcg;
     markCommitted(AQ_OUTPUT_STATE_WCG);
 }
 
 void Aquamarine::COutputState::setHDRMetadata(const hdr_output_metadata& metadata) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_HDR) && std::memcmp(&internalState.hdrMetadata, &metadata, sizeof(metadata)) == 0)
+        return;
+
     internalState.hdrMetadata = metadata;
     markCommitted(AQ_OUTPUT_STATE_HDR);
 }
@@ -256,6 +292,9 @@ void Aquamarine::COutputState::setColorRange(eOutputColorRange range) {
 }
 
 void Aquamarine::COutputState::setMaxBpc(uint8_t maxBpc) {
+    if ((internalState.committed & AQ_OUTPUT_STATE_MAX_BPC) && internalState.maxBpc == maxBpc)
+        return;
+
     internalState.maxBpc = maxBpc;
     markCommitted(AQ_OUTPUT_STATE_MAX_BPC);
 }

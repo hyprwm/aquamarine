@@ -7,6 +7,7 @@
 #include <hyprutils/os/FileDescriptor.hpp>
 #include <algorithm>
 #include <ranges>
+#include <utility>
 #include <sys/timerfd.h>
 #include <ctime>
 #include <cstring>
@@ -20,21 +21,6 @@ using namespace Hyprutils::Memory;
 using namespace Hyprutils::OS;
 using namespace Aquamarine;
 #define SP CSharedPointer
-
-#define TIMESPEC_NSEC_PER_SEC 1000000000LL
-
-static void timespecAddNs(timespec* pTimespec, int64_t delta) {
-    int delta_ns_low = delta % TIMESPEC_NSEC_PER_SEC;
-    int delta_s_high = delta / TIMESPEC_NSEC_PER_SEC;
-
-    pTimespec->tv_sec += delta_s_high;
-
-    pTimespec->tv_nsec += (long)delta_ns_low;
-    if (pTimespec->tv_nsec >= TIMESPEC_NSEC_PER_SEC) {
-        pTimespec->tv_nsec -= TIMESPEC_NSEC_PER_SEC;
-        ++pTimespec->tv_sec;
-    }
-}
 
 static const char* backendTypeToName(eBackendType type) {
     switch (type) {
@@ -273,17 +259,16 @@ const std::vector<SP<IBackendImplementation>>& Aquamarine::CBackend::getImplemen
 }
 
 void Aquamarine::CBackend::addIdleEvent(SP<std::function<void(void)>> fn) {
-    auto r = idle.pending.emplace_back(fn);
+    idle.pending.emplace_back(std::move(fn));
 
     updateIdleTimer();
 }
 
 void Aquamarine::CBackend::updateIdleTimer() {
-    uint64_t ADD_NS = idle.pending.empty() ? TIMESPEC_NSEC_PER_SEC * 240ULL /* 240s, 4 mins */ : 0;
-
-    timespec now;
+    timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
-    timespecAddNs(&now, ADD_NS);
+    if (idle.pending.empty())
+        now.tv_sec += 240;
 
     itimerspec ts = {.it_value = now};
 
