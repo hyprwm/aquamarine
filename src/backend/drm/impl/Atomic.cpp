@@ -624,9 +624,23 @@ bool Aquamarine::CDRMAtomicImpl::commit(Hyprutils::Memory::CSharedPointer<SDRMCo
         retry.emplace(backend);
         retry->addConnector(connector, data);
         ok = retry->commit(flags);
-        if (!ok)
+        if (!ok) {
             connector->maxBpcFailed = false;
-    } else if (!ok && data.modeset) {
+            retry.reset();
+        }
+    }
+
+    // If a modeset failed with PAGE_FLIP_EVENT, retry without PAGE_FLIP_EVENT.
+    // Some drivers (notably nvidia-drm) reject atomic modeset commits requesting
+    // a page-flip completion event when an earlier flip is still pending in the kernel.
+    if (!ok && data.modeset && (flags & DRM_MODE_PAGE_FLIP_EVENT)) {
+        backend->log(AQ_LOG_DEBUG, "atomic drm: modeset with PAGE_FLIP_EVENT failed, retrying without PAGE_FLIP_EVENT");
+        flags &= ~DRM_MODE_PAGE_FLIP_EVENT;
+        data.flags &= ~DRM_MODE_PAGE_FLIP_EVENT;
+        ok = request.commit(flags);
+    }
+
+    if (!ok && data.modeset) {
         // Display resources are allocated globally, so retry with every head
         // restated before letting the caller fall back to a lesser mode.
         retry.emplace(backend);
