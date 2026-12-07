@@ -2609,9 +2609,13 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
         return false;
     }
 
-    // If we are changing the rendering format, we may need to reconfigure the output (aka modeset)
-    // which may result in some glitches
-    const bool NEEDS_RECONFIG = SNAPSHOT.needsReconfig();
+    // a format-only change is just a flip in atomic KMS, if the driver rejects it we retry as a modeset below
+    constexpr uint32_t MODESET_PROPERTIES = COutputState::AQ_OUTPUT_STATE_ENABLED | COutputState::AQ_OUTPUT_STATE_MODE | COutputState::AQ_OUTPUT_STATE_HDR |
+        COutputState::AQ_OUTPUT_STATE_WCG | COutputState::AQ_OUTPUT_STATE_MAX_BPC;
+    const bool FORMAT_ONLY_FLIP = backend->atomic && enabledState && STATE.enabled && !lastCommitNoBuffer && (COMMITTED & COutputState::AQ_OUTPUT_STATE_FORMAT) &&
+        (COMMITTED & COutputState::AQ_OUTPUT_STATE_BUFFER) && STATE.buffer && !(COMMITTED & MODESET_PROPERTIES);
+
+    const bool NEEDS_RECONFIG = SNAPSHOT.needsReconfig() && !FORMAT_ONLY_FLIP;
 
     const bool BLOCKING = NEEDS_RECONFIG || !(COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_BUFFER);
 
