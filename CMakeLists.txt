@@ -167,6 +167,15 @@ add_test(
   COMMAND commitThread "commitThread")
 add_dependencies(tests commitThread)
 
+add_executable(atomicBlobs "tests/AtomicBlobs.cpp")
+target_compile_options(atomicBlobs PRIVATE -fno-access-control)
+target_link_libraries(atomicBlobs PRIVATE PkgConfig::deps aquamarine)
+add_test(
+  NAME "atomicBlobs"
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests
+  COMMAND atomicBlobs "atomicBlobs")
+add_dependencies(tests atomicBlobs)
+
 # Installation
 install(TARGETS aquamarine)
 install(DIRECTORY "include/aquamarine" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
