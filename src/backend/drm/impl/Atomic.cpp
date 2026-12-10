@@ -80,12 +80,13 @@ bool Aquamarine::CDRMAtomicRequest::restateConnectors(SP<SDRMConnector> self) {
 
         // A head that has not scanned out yet has no buffer to restate; its
         // existing plane state carries over untouched, which is what we want.
-        if (c->crtc->primary && c->crtc->primary->front) {
+        const auto front = c->crtc->primary ? c->crtc->primary->front : nullptr;
+        if (front && !front->dead && front->id && front->buffer) {
             // planeProps reads per-connector state off `conn`, so point it at the
             // head we are restating rather than ours.
             const auto saved = conn;
             conn             = c;
-            planeProps(c->crtc->primary, c->crtc->primary->front, c->crtc->id, {}, c->atomic.colorRange);
+            planeProps(c->crtc->primary, front, c->crtc->id, {}, c->atomic.colorRange);
             conn = saved;
         }
 
@@ -146,6 +147,13 @@ void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer
         return;
     }
 
+    const auto BUF = fb->buffer.lock();
+    if (fb->dead || !fb->id || !BUF) {
+        backend->log(AQ_LOG_ERROR, "atomic planeProps: refusing to commit dead or expired fb");
+        failed = true;
+        return;
+    }
+
     TRACE(backend->log(AQ_LOG_TRACE,
                        std::format("atomic planeProps: prop blobs: src_x {}, src_y {}, src_w {}, src_h {}, crtc_w {}, crtc_h {}, fb_id {}, crtc_id {}", plane->props.values.src_x,
                                    plane->props.values.src_y, plane->props.values.src_w, plane->props.values.src_h, plane->props.values.crtc_w, plane->props.values.crtc_h,
@@ -154,10 +162,10 @@ void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer
     // src_ are 16.16 fixed point (lol)
     add(plane->id, plane->props.values.src_x, 0);
     add(plane->id, plane->props.values.src_y, 0);
-    add(plane->id, plane->props.values.src_w, ((uint64_t)fb->buffer->size.x) << 16);
-    add(plane->id, plane->props.values.src_h, ((uint64_t)fb->buffer->size.y) << 16);
-    add(plane->id, plane->props.values.crtc_w, (uint32_t)fb->buffer->size.x);
-    add(plane->id, plane->props.values.crtc_h, (uint32_t)fb->buffer->size.y);
+    add(plane->id, plane->props.values.src_w, sc<uint64_t>(BUF->size.x) << 16);
+    add(plane->id, plane->props.values.src_h, sc<uint64_t>(BUF->size.y) << 16);
+    add(plane->id, plane->props.values.crtc_w, sc<uint32_t>(BUF->size.x));
+    add(plane->id, plane->props.values.crtc_h, sc<uint32_t>(BUF->size.y));
     add(plane->id, plane->props.values.fb_id, fb->id);
     add(plane->id, plane->props.values.crtc_id, crtc);
 
