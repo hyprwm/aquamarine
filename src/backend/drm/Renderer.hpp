@@ -116,7 +116,6 @@ namespace Aquamarine {
         void clearBuffer(IBuffer* buf);
 
         struct SShader {
-            ~SShader();
             void   createVao();
 
             GLuint program = 0;
@@ -173,7 +172,7 @@ namespace Aquamarine {
 
         EGLImageKHR                                           createEGLImage(const SDMABUFAttrs& attrs);
         bool                                                  verifyDestinationDMABUF(const SDMABUFAttrs& attrs);
-        void                                                  waitOnSync(int fd);
+        bool                                                  waitOnSync(int fd);
         int                                                   recreateBlitSync();
 
         void                                                  loadEGLAPI();

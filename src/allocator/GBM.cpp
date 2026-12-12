@@ -108,27 +108,23 @@ Aquamarine::CGBMBuffer::CGBMBuffer(const SAllocatorBufferParams& params, Hypruti
         if (f.drmFormat != attrs.format)
             continue;
 
+        auto rformat = RENDERABLE.end();
+        if (params.scanout && !CURSOR && !MULTIGPU && !RENDERABLE.empty()) {
+            rformat = std::ranges::find(RENDERABLE, f.drmFormat, &SDRMFormat::drmFormat);
+            if (rformat == RENDERABLE.end()) {
+                TRACE(allocator->backend->log(AQ_LOG_TRACE, std::format("GBM: Dropping format {} as it's not renderable", fourccToName(f.drmFormat))));
+                continue;
+            }
+        }
+
         foundFormat = true;
         for (auto const& m : f.modifiers) {
             if (m == DRM_FORMAT_MOD_INVALID)
                 continue;
 
-            if (!RENDERABLE.empty()) {
-                TRACE(allocator->backend->log(AQ_LOG_TRACE, std::format("GBM: Renderable has {} formats, clipping", RENDERABLE.size())));
-                if (params.scanout && !CURSOR && !MULTIGPU) {
-                    // regular scanout plane, check if the format is renderable
-                    auto rformat = std::ranges::find_if(RENDERABLE, [f](const auto& e) { return e.drmFormat == f.drmFormat; });
-
-                    if (rformat == RENDERABLE.end()) {
-                        TRACE(allocator->backend->log(AQ_LOG_TRACE, std::format("GBM: Dropping format {} as it's not renderable", fourccToName(f.drmFormat))));
-                        break;
-                    }
-
-                    if (std::find(rformat->modifiers.begin(), rformat->modifiers.end(), m) == rformat->modifiers.end()) {
-                        TRACE(allocator->backend->log(AQ_LOG_TRACE, std::format("GBM: Dropping modifier 0x{:x} : {} as it's not renderable", m, drmModifierToName(m))));
-                        continue;
-                    }
-                }
+            if (rformat != RENDERABLE.end() && std::ranges::find(rformat->modifiers, m) == rformat->modifiers.end()) {
+                TRACE(allocator->backend->log(AQ_LOG_TRACE, std::format("GBM: Dropping modifier 0x{:x} : {} as it's not renderable", m, drmModifierToName(m))));
+                continue;
             }
             explicitModifiers.push_back(m);
         }
