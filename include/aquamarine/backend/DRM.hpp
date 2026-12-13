@@ -513,6 +513,7 @@ namespace Aquamarine {
         void     scanLeases();
         void     restoreAfterVT();
         void     recheckOutputs();
+        void     connectDeferredOutputs();
         void     recheckCRTCs();
         void     markRedundantTiles();
         void     buildGlFormats(const std::vector<SGLFormat>& fmts);

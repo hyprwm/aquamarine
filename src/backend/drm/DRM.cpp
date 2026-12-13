@@ -1254,6 +1254,13 @@ void Aquamarine::CDRMBackend::recheckOutputs() {
     recheckCRTCs();
 
     // now that crtcs are assigned, connect outputs
+    connectDeferredOutputs();
+
+    if (!updateSecondaryRendererState())
+        backend->log(AQ_LOG_ERROR, std::format("drm: Failed to update renderer state for {}", gpu->path));
+}
+
+void Aquamarine::CDRMBackend::connectDeferredOutputs() {
     for (const auto& conn : connectors) {
         if (conn->status == DRM_MODE_CONNECTED && !conn->output && !conn->tilingRedundant) {
             if (!conn->crtc) {
@@ -1275,9 +1282,6 @@ void Aquamarine::CDRMBackend::recheckOutputs() {
             drmModeFreeConnector(drmConn);
         }
     }
-
-    if (!updateSecondaryRendererState())
-        backend->log(AQ_LOG_ERROR, std::format("drm: Failed to update renderer state for {}", gpu->path));
 }
 
 void Aquamarine::CDRMBackend::scanConnectors() {
@@ -2322,10 +2326,16 @@ void Aquamarine::SDRMConnector::applyCommit(SDRMConnectorCommitData& data) {
             bk->backend->log(AQ_LOG_DEBUG, std::format("drm: Connector {} enabledState changed {} -> {}", szName, wasEnabled, output->enabledState));
             bk->recheckCRTCs();
             auto weak = bk->self;
+            // crtcs were just rechecked, only connect what was waiting on one without re-probing everything
             bk->backend->addIdleEvent(makeShared<std::function<void(void)>>([weak] {
                 auto b = weak.lock();
-                if (b)
-                    b->recheckOutputs();
+                if (!b)
+                    return;
+
+                b->connectDeferredOutputs();
+
+                if (!b->updateSecondaryRendererState())
+                    b->backend->log(AQ_LOG_ERROR, std::format("drm: Failed to update renderer state for {}", b->gpu->path));
             }));
         }
     }
