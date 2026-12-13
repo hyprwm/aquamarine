@@ -288,6 +288,9 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
 
 SP<CSessionDevice> Aquamarine::CSessionDevice::openIfKMS(SP<CSession> session_, const std::string& path_) {
     auto dev = makeShared<CSessionDevice>(session_, path_);
+    if (dev->deviceID < 0)
+        return nullptr;
+
     if (envEnabled("AQ_NO_KMS_REQUIREMENT") || dev->supportsKMS())
         return dev;
     return nullptr;
