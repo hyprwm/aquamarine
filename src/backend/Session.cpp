@@ -473,7 +473,9 @@ void Aquamarine::CSession::dispatchUdevEvents() {
         } else if (prop = udev_device_get_property_value(device, "LEASE"); prop && prop == std::string{"1"}) {
             event.type = CSessionDevice::AQ_SESSION_EVENT_CHANGE_LEASE;
         } else {
-            backend->log(AQ_LOG_DEBUG, std::format("udev: DRM device {} change event unrecognized", sysname ? sysname : "unknown"));
+            backend->log(AQ_LOG_DEBUG, std::format("udev: DRM device {} change event unrecognized, ignoring", sysname ? sysname : "unknown"));
+            udev_device_unref(device);
+            return;
         }
 
         sessionDevice->events.change.emit(event);
