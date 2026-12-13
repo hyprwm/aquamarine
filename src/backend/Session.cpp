@@ -24,7 +24,7 @@ static const std::string AQ_UNKNOWN_DEVICE_NAME = "UNKNOWN";
 // we can't really do better with libseat/libinput logs
 // because they don't allow us to pass "data" or anything...
 // Nobody should create multiple backends anyways really
-Hyprutils::Memory::CSharedPointer<CBackend> backendInUse;
+static Hyprutils::Memory::CWeakPointer<CBackend> backendInUse;
 
 //
 static Aquamarine::eBackendLogLevel logLevelFromLibseat(libseat_log_level level) {
@@ -47,7 +47,8 @@ static Aquamarine::eBackendLogLevel logLevelFromLibinput(libinput_log_priority l
 }
 
 static void libseatLog(libseat_log_level level, const char* fmt, va_list args) {
-    if (!backendInUse)
+    const auto BACKEND = backendInUse.lock();
+    if (!BACKEND)
         return;
 
     static char string[1024];
@@ -57,11 +58,12 @@ static void libseatLog(libseat_log_level level, const char* fmt, va_list args) {
     for (int len = strlen(string); len > 0 && string[len - 1] == '\n'; --len)
         string[len - 1] = '\0';
 
-    backendInUse->log(logLevelFromLibseat(level), std::format("[libseat] {}", string));
+    BACKEND->log(logLevelFromLibseat(level), std::format("[libseat] {}", string));
 }
 
 static void libinputLog(libinput*, libinput_log_priority level, const char* fmt, va_list args) {
-    if (!backendInUse)
+    const auto BACKEND = backendInUse.lock();
+    if (!BACKEND)
         return;
 
     static char string[1024];
@@ -71,7 +73,7 @@ static void libinputLog(libinput*, libinput_log_priority level, const char* fmt,
     for (int len = strlen(string); len > 0 && string[len - 1] == '\n'; --len)
         string[len - 1] = '\0';
 
-    backendInUse->log(logLevelFromLibinput(level), std::format("[libinput] {}", string));
+    BACKEND->log(logLevelFromLibinput(level), std::format("[libinput] {}", string));
 }
 
 // ------------ Libseat
