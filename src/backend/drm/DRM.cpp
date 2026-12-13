@@ -139,6 +139,15 @@ static std::vector<uint8_t> readEDID(int fd, SP<SDRMConnector> conn) {
     return edid;
 }
 
+// cursor planes can't scan out buffers with an implicit modifier, and the buffer may be gone already
+static bool isUsableCursorFB(SP<CDRMFB> fb) {
+    if (!fb || fb->dead)
+        return false;
+
+    const auto BUFFER = fb->buffer.lock();
+    return BUFFER && BUFFER->dmabuf().modifier != DRM_FORMAT_MOD_INVALID;
+}
+
 static std::string canonicalDevicePath(SP<CBackend> backend, const std::string& path) {
     std::error_code ec;
     auto            canonicalFilePath = std::filesystem::canonical(path, ec);
@@ -737,7 +746,7 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
         else if (c->crtc->cursor)
             data.cursorFB = c->crtc->cursor->front; // a consumed pending cursor lives on the plane
 
-        if (data.cursorFB && (data.cursorFB->dead || data.cursorFB->buffer->dmabuf().modifier == DRM_FORMAT_MOD_INVALID))
+        if (data.cursorFB && !isUsableCursorFB(data.cursorFB))
             data.cursorFB = nullptr;
 
         backend->log(AQ_LOG_DEBUG,
@@ -2630,7 +2639,7 @@ bool Aquamarine::CDRMOutput::prepareAsyncCommitData(const COutputState::CSnapsho
     else if (connector->crtc->cursor)
         data.cursorFB = connector->crtc->cursor->front;
 
-    if (data.cursorFB && (data.cursorFB->dead || data.cursorFB->buffer->dmabuf().modifier == DRM_FORMAT_MOD_INVALID))
+    if (data.cursorFB && !isUsableCursorFB(data.cursorFB))
         data.cursorFB.reset();
 
     const auto MODE = STATE.mode ? STATE.mode : STATE.customMode;
@@ -2936,7 +2945,7 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
         // fail to be created from gbm
         // TODO: add an API to detect this and request drm_dumb linear buffers. Or do something,
         // idk
-        if (data.cursorFB->dead || data.cursorFB->buffer->dmabuf().modifier == DRM_FORMAT_MOD_INVALID) {
+        if (!isUsableCursorFB(data.cursorFB)) {
             TRACE(backend->backend->log(AQ_LOG_TRACE, "drm: Dropping invalid buffer for cursor plane"));
             data.cursorFB = nullptr;
         }
