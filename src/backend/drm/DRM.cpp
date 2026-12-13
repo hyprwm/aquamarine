@@ -174,7 +174,7 @@ static std::vector<SP<CSessionDevice>> scanGPUs(SP<CBackend> backend) {
 
         auto sessionDevice = CSessionDevice::openIfKMS(backend->session, udev_device_get_devnode(device));
         if (!sessionDevice) {
-            backend->log(AQ_LOG_ERROR, std::format("drm: Skipping device {}, not a KMS device", path ? path : "unknown"));
+            backend->log(AQ_LOG_ERROR, std::format("drm: Skipping device {}, couldn't open it or not a KMS device", path ? path : "unknown"));
             udev_device_unref(device);
             continue;
         }
