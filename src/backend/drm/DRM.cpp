@@ -220,7 +220,8 @@ static std::vector<SP<CSessionDevice>> scanGPUs(SP<CBackend> backend) {
 
         int numBuiltinPanels = gpuNumBuiltinPanels(sessionDevice);
         backend->log(AQ_LOG_TRACE, std::format("drm: Device {} has {} builtin {}", sessionDevice->path, numBuiltinPanels, numBuiltinPanels == 1 ? "panel" : "panels"));
-        if (numBuiltinPanels > maxBuiltinPanels) {
+        // on a tie, the firmware's choice wins
+        if (numBuiltinPanels > maxBuiltinPanels || (numBuiltinPanels > 0 && numBuiltinPanels == maxBuiltinPanels && isBootVGA)) {
             maxBuiltinPanelsGPU = sessionDevice;
             maxBuiltinPanels    = numBuiltinPanels;
         }
