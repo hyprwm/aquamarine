@@ -383,10 +383,12 @@ std::vector<SP<CDRMBackend>> Aquamarine::CDRMBackend::attempt(SP<CBackend> backe
 Aquamarine::CDRMBackend::~CDRMBackend() {
     stopCommitThread();
 
-    for (auto& conn : connectors) {
+    // disconnect everything first: a disconnect may restate the other heads, which must still be valid
+    for (auto const& conn : connectors) {
         conn->disconnect();
-        conn.reset();
     }
+
+    connectors.clear();
 
     if (rendererState.allocator)
         rendererState.allocator->destroyBuffers();
