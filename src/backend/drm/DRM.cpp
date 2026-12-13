@@ -129,6 +129,16 @@ static std::optional<uint32_t> kmsCRTCID(int fd, SP<SDRMConnector> conn) {
     return sc<uint32_t>(value);
 }
 
+static std::vector<uint8_t> readEDID(int fd, SP<SDRMConnector> conn) {
+    size_t               len  = 0;
+    uint8_t*             data = sc<uint8_t*>(getDRMPropBlob(fd, conn->id, conn->props.values.edid, &len));
+
+    std::vector<uint8_t> edid{data, data + len};
+    free(data);
+
+    return edid;
+}
+
 static std::string canonicalDevicePath(SP<CBackend> backend, const std::string& path) {
     std::error_code ec;
     auto            canonicalFilePath = std::filesystem::canonical(path, ec);
@@ -1208,7 +1218,7 @@ bool Aquamarine::CDRMBackend::registerGPU(SP<CSessionDevice> gpu_, SP<CDRMBacken
                     return;
 
                 b->recheckQueued = false;
-                b->recheckOutputs();
+                b->recheckOutputs(true);
             }));
         } else if (E.type == CSessionDevice::AQ_SESSION_EVENT_CHANGE_LEASE) {
             backend->log(AQ_LOG_DEBUG, std::format("drm: Got a lease event for {}", gpuName));
@@ -1275,9 +1285,25 @@ void Aquamarine::CDRMBackend::markRedundantTiles() {
     }
 }
 
-void Aquamarine::CDRMBackend::recheckOutputs() {
+void Aquamarine::CDRMBackend::recheckOutputs(bool checkEDID) {
     scanConnectors();
     markRedundantTiles();
+
+    // some monitors swap their EDID without a disconnect (e.g. when leaving PBP), rebuild those like a replug would
+    if (checkEDID) {
+        for (const auto& conn : connectors) {
+            if (conn->status != DRM_MODE_CONNECTED || !conn->output)
+                continue;
+
+            const auto EDID = readEDID(gpu->fd, conn);
+            if (EDID.empty() || EDID == conn->rawEDID)
+                continue;
+
+            backend->log(AQ_LOG_DEBUG, std::format("drm: Connector {} EDID changed, reconnecting", conn->szName));
+            conn->disconnect();
+            conn->status = DRM_MODE_CONNECTED;
+        }
+    }
 
     // disconnect now to possibly free up crtcs
     for (const auto& conn : connectors) {
@@ -2195,14 +2221,8 @@ void Aquamarine::SDRMConnector::connect(drmModeConnector* connector) {
     if (props.values.max_bpc && !introspectDRMPropRange(backend->gpu->fd, props.values.max_bpc, maxBpcBounds.data(), &maxBpcBounds[1]))
         backend->backend->log(AQ_LOG_ERROR, "drm: Failed to check max_bpc");
 
-    size_t               edidLen  = 0;
-    uint8_t*             edidData = sc<uint8_t*>(getDRMPropBlob(backend->gpu->fd, id, props.values.edid, &edidLen));
-
-    std::vector<uint8_t> edid{edidData, edidData + edidLen};
-    auto                 parsedEDID = parseEDID(edid);
-
-    free(edidData);
-    edid = {};
+    rawEDID         = readEDID(backend->gpu->fd, self.lock());
+    auto parsedEDID = parseEDID(rawEDID);
 
     // TODO: subconnectors
 

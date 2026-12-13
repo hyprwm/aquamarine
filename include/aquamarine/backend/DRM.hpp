@@ -384,6 +384,7 @@ namespace Aquamarine {
         int32_t                                        refresh       = 0;
         uint32_t                                       possibleCrtcs = 0;
         std::string                                    make, serial, model;
+        std::vector<uint8_t>                           rawEDID; // as of connecting
         bool                                           canDoVrr = false;
 
         STileInfo                                      tileInfo;
@@ -513,7 +514,7 @@ namespace Aquamarine {
         void     scanConnectors();
         void     scanLeases();
         void     restoreAfterVT();
-        void     recheckOutputs();
+        void     recheckOutputs(bool checkEDID = false);
         void     connectDeferredOutputs();
         void     recheckCRTCs();
         void     markRedundantTiles();
