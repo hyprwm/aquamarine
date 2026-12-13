@@ -3155,6 +3155,12 @@ bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotsp
             return false;
         }
 
+        // commits would silently drop it, fail now so the consumer can fall back to a software cursor
+        if (!isUsableCursorFB(fb)) {
+            backend->backend->log(AQ_LOG_ERROR, "drm: Cursor buffer can't be scanned out by the cursor plane");
+            return false;
+        }
+
         cursorHotspot = hotspot;
         if (cursorMailbox)
             cursorMailbox->store(cursorPos);
