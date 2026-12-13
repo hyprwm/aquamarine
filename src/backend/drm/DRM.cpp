@@ -1314,6 +1314,12 @@ void Aquamarine::CDRMBackend::scanConnectors() {
         } else {
             backend->log(AQ_LOG_DEBUG, std::format("drm: Connector id {} already initialized", connectorID));
             conn = *it;
+
+            // drivers may reroute connectors (e.g. Type-C) to other CRTCs at runtime
+            if (const auto POSSIBLE = drmModeConnectorGetPossibleCrtcs(gpu->fd, drmConn); POSSIBLE && POSSIBLE != conn->possibleCrtcs) {
+                backend->log(AQ_LOG_DEBUG, std::format("drm: Connector {} possible crtcs changed {:#x} -> {:#x}", conn->szName, conn->possibleCrtcs, POSSIBLE));
+                conn->possibleCrtcs = POSSIBLE;
+            }
         }
 
         conn->status = drmConn->connection;
