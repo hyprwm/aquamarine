@@ -10,7 +10,7 @@
 #include <format>
 #include <hyprutils/math/Mat3x3.hpp>
 #include <hyprutils/memory/Atomic.hpp>
-#include <hyprutils/string/VarList.hpp>
+#include <hyprutils/string/VarList2.hpp>
 #include <chrono>
 #include <thread>
 #include <deque>
@@ -132,7 +132,7 @@ static std::string canonicalDevicePath(SP<CBackend> backend, const std::string& 
     return canonicalFilePath.string();
 }
 
-// canonicalized AQ_DRM_DEVICES, nullopt if unset
+// canonicalized AQ_DRM_DEVICES, nullopt if unset. Escape a literal ':' (e.g. in by-path names) with '\:'
 static std::optional<std::vector<std::string>> explicitDRMDevices(SP<CBackend> backend) {
     const auto EXPLICIT_GPUS = getenv("AQ_DRM_DEVICES");
     if (!EXPLICIT_GPUS)
@@ -141,8 +141,8 @@ static std::optional<std::vector<std::string>> explicitDRMDevices(SP<CBackend> b
     backend->log(AQ_LOG_DEBUG, std::format("drm: Explicit device list {}", EXPLICIT_GPUS));
 
     std::vector<std::string> result;
-    for (auto const& d : Hyprutils::String::CVarList(EXPLICIT_GPUS, 0, ':', true)) {
-        result.emplace_back(canonicalDevicePath(backend, d));
+    for (auto const& d : Hyprutils::String::CVarList2(EXPLICIT_GPUS, 0, ':', true, true)) {
+        result.emplace_back(canonicalDevicePath(backend, std::string{d}));
     }
 
     return result;
