@@ -1590,7 +1590,8 @@ std::vector<SDRMFormat> Aquamarine::CDRMBackend::getRenderFormats() {
         return p->formats;
     }
 
-    return {};
+    // no primary plane (e.g. a GPU without connectors): what we can render is the best we know
+    return glFormats;
 }
 
 std::vector<SDRMFormat> Aquamarine::CDRMBackend::getRenderableFormats() {
