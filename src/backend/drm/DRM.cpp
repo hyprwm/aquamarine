@@ -2979,35 +2979,52 @@ bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotsp
                 mgpu.cursorSwapchain = CSwapchain::create(backend->rendererState.allocator, backend.lock());
             }
 
-            const auto FORMAT = bufferType == eBufferType::BUFFER_TYPE_SHM ? buffer->shm().format : buffer->dmabuf().format;
-            const auto SIZE   = bufferType == eBufferType::BUFFER_TYPE_SHM ? buffer->shm().size : buffer->dmabuf().size;
-
-            auto       OPTIONS = mgpu.cursorSwapchain->currentOptions();
-            OPTIONS.multigpu   = false;
-            OPTIONS.scanout    = true;
-            OPTIONS.cursor     = true;
-            OPTIONS.format     = FORMAT;
-            OPTIONS.size       = SIZE;
-            OPTIONS.length     = 2;
-
-            if (!mgpu.cursorSwapchain->reconfigure(OPTIONS)) {
-                backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but the mgpu cursorSwapchain failed reconfiguring");
-                return false;
-            }
-
-            auto NEWAQBUF = mgpu.cursorSwapchain->next(nullptr);
-            if (!NEWAQBUF) {
-                backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but the mgpu cursorSwapchain has no buffer");
-                return false;
-            }
+            const auto                   FORMAT = bufferType == eBufferType::BUFFER_TYPE_SHM ? buffer->shm().format : buffer->dmabuf().format;
+            const auto                   SIZE   = bufferType == eBufferType::BUFFER_TYPE_SHM ? buffer->shm().size : buffer->dmabuf().size;
 
             SP<Aquamarine::CDRMRenderer> primaryRenderer;
             if (backend->primary)
                 primaryRenderer = backend->primary->rendererState.renderer;
-            if (!backend->rendererState.renderer->blit(buffer, NEWAQBUF, primaryRenderer).success) {
-                backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but cursor blit failed");
-                return false;
+
+            auto blitCursor = [&] -> SP<IBuffer> {
+                auto OPTIONS     = mgpu.cursorSwapchain->currentOptions();
+                OPTIONS.multigpu = false;
+                OPTIONS.scanout  = true;
+                OPTIONS.cursor   = true;
+                OPTIONS.format   = FORMAT;
+                OPTIONS.size     = SIZE;
+                OPTIONS.length   = 2;
+
+                if (!mgpu.cursorSwapchain->reconfigure(OPTIONS)) {
+                    backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but the mgpu cursorSwapchain failed reconfiguring");
+                    return nullptr;
+                }
+
+                auto buf = mgpu.cursorSwapchain->next(nullptr);
+                if (!buf) {
+                    backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but the mgpu cursorSwapchain has no buffer");
+                    return nullptr;
+                }
+
+                if (!backend->rendererState.renderer->blit(buffer, buf, primaryRenderer).success) {
+                    backend->backend->log(AQ_LOG_ERROR, "drm: Backend requires blit, but cursor blit failed");
+                    return nullptr;
+                }
+
+                return buf;
+            };
+
+            auto NEWAQBUF = blitCursor();
+
+            // GBM cursor buffers can't take a CPU copy, dumb ones can
+            if (!NEWAQBUF && backend->dumbAllocator && mgpu.cursorSwapchain->getAllocator() != backend->dumbAllocator) {
+                backend->backend->log(AQ_LOG_DEBUG, "drm: cursor blit failed, retrying with a dumb cursor swapchain");
+                mgpu.cursorSwapchain = CSwapchain::create(backend->dumbAllocator, backend.lock());
+                NEWAQBUF             = blitCursor();
             }
+
+            if (!NEWAQBUF)
+                return false;
 
             fb = CDRMFB::create(NEWAQBUF, backend, nullptr); // will return attachment if present
         } else
