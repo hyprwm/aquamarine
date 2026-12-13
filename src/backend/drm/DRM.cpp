@@ -120,6 +120,15 @@ static int gpuNumBuiltinPanels(const SP<CSessionDevice> gpu) {
     return num;
 }
 
+// the CRTC KMS has the connector bound to. Atomic only, legacy has no CRTC_ID prop.
+static std::optional<uint32_t> kmsCRTCID(int fd, SP<SDRMConnector> conn) {
+    uint64_t value = 0;
+    if (!conn->props.values.crtc_id || !getDRMProp(fd, conn->id, conn->props.values.crtc_id, &value))
+        return std::nullopt;
+
+    return sc<uint32_t>(value);
+}
+
 static std::string canonicalDevicePath(SP<CBackend> backend, const std::string& path) {
     std::error_code ec;
     auto            canonicalFilePath = std::filesystem::canonical(path, ec);
@@ -628,6 +637,28 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
 
     backend->log(AQ_LOG_DEBUG, "drm: Rescanned connectors");
 
+    // fbcon may have rebound connectors while we were away, and restoring CRTCs one by one on top of that fails.
+    // Start from a clean slate then, but only then, as it costs every output an extra modeset.
+    const bool DRIFTED = std::ranges::any_of(connectors, [this](const auto& c) {
+        if (c->tilingRedundant)
+            return false;
+
+        const uint32_t EXPECTED = c->crtc && c->output && c->output->enabledState ? c->crtc->id : 0;
+        const auto     ACTUAL   = kmsCRTCID(gpu->fd, c);
+        return ACTUAL && *ACTUAL != EXPECTED;
+    });
+
+    if (DRIFTED) {
+        const bool LEASED = std::ranges::any_of(connectors, [](const auto& c) { return c->output && c->output->lease; });
+        if (LEASED)
+            backend->log(AQ_LOG_WARNING, "drm: KMS bindings changed while away, but outputs are leased, not resetting");
+        else {
+            backend->log(AQ_LOG_DEBUG, "drm: KMS bindings changed while away, resetting");
+            if (!impl->reset())
+                backend->log(AQ_LOG_ERROR, "drm: failed reset");
+        }
+    }
+
     std::vector<SP<SDRMConnector>> noMode;
 
     for (auto const& c : connectors) {
@@ -982,10 +1013,9 @@ void Aquamarine::CDRMBackend::buildGlFormats(const std::vector<SGLFormat>& fmts)
     glFormats = std::move(result);
 }
 
-// whether KMS still has the connector bound to its CRTC. Atomic only, legacy has no CRTC_ID prop.
+// whether KMS still has the connector bound to its CRTC
 static bool kmsHoldsCRTC(int fd, SP<SDRMConnector> conn) {
-    uint64_t value = 0;
-    return conn->crtc && conn->props.values.crtc_id && getDRMProp(fd, conn->id, conn->props.values.crtc_id, &value) && value == conn->crtc->id;
+    return conn->crtc && kmsCRTCID(fd, conn) == conn->crtc->id;
 }
 
 void Aquamarine::CDRMBackend::recheckCRTCs() {
