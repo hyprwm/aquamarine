@@ -878,6 +878,14 @@ bool Aquamarine::CDRMBackend::initMgpu() {
     rendererState.renderer = CDRMRenderer::attempt(backend.lock(), gpu->renderNodeFd >= 0 ? gpu->renderNodeFd : gpu->fd);
 
     if (!rendererState.renderer) {
+        if (!primary) {
+            // the primary only uses its renderer as an optional blit helper, don't retry on every commit
+            backend->log(AQ_LOG_WARNING, std::format("drm: initMgpu: no renderer for primary {}, continuing without one", gpu->path));
+            rendererRequired        = false;
+            rendererState.allocator = nullptr;
+            return true;
+        }
+
         backend->log(AQ_LOG_ERROR, "drm: initMgpu: no renderer");
         return false;
     }
