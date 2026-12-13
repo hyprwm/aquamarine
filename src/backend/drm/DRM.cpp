@@ -259,6 +259,11 @@ static std::vector<SP<CSessionDevice>> scanGPUs(SP<CBackend> backend) {
 }
 
 SP<CDRMBackend> Aquamarine::CDRMBackend::fromGpu(std::string path, SP<CBackend> backend, SP<CDRMBackend> primary) {
+    if (const auto EXPLICIT = explicitDRMDevices(backend); EXPLICIT && !std::ranges::contains(*EXPLICIT, canonicalDevicePath(backend, path))) {
+        backend->log(AQ_LOG_DEBUG, std::format("drm: Ignoring new device {}, not in AQ_DRM_DEVICES", path));
+        return nullptr;
+    }
+
     auto gpu = CSessionDevice::openIfKMS(backend->session, path);
     if (!gpu) {
         return nullptr;
