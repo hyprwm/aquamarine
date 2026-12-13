@@ -553,6 +553,7 @@ namespace Aquamarine {
 
         Hyprutils::Memory::CSharedPointer<CDRMDumbAllocator>          dumbAllocator;
         bool                                                          cpuCopyFallback = false;
+        bool                                                          recheckQueued   = false;
 
         bool                                                          atomic = false;
 

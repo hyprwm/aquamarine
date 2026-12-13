@@ -1143,7 +1143,20 @@ bool Aquamarine::CDRMBackend::registerGPU(SP<CSessionDevice> gpu_, SP<CDRMBacken
     listeners.gpuChange = gpu->events.change.listen([this](const CSessionDevice::SChangeEvent& E) {
         if (E.type == CSessionDevice::AQ_SESSION_EVENT_CHANGE_HOTPLUG) {
             backend->log(AQ_LOG_DEBUG, std::format("drm: Got a hotplug event for {}", gpuName));
-            recheckOutputs();
+
+            // hotplugs come in bursts, recheck once for all of them
+            if (recheckQueued)
+                return;
+
+            recheckQueued = true;
+            backend->addIdleEvent(makeShared<std::function<void()>>([weak = self] {
+                auto b = weak.lock();
+                if (!b)
+                    return;
+
+                b->recheckQueued = false;
+                b->recheckOutputs();
+            }));
         } else if (E.type == CSessionDevice::AQ_SESSION_EVENT_CHANGE_LEASE) {
             backend->log(AQ_LOG_DEBUG, std::format("drm: Got a lease event for {}", gpuName));
             scanLeases();
