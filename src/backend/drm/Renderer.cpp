@@ -1210,6 +1210,10 @@ CDRMRenderer::SBlitResult CDRMRenderer::blit(SP<IBuffer> from, SP<IBuffer> to, S
     // as implicit is not guaranteed at all
     int explicitFD = recreateBlitSync();
 
+    // without a fence nothing guarantees the blit was even submitted
+    if (explicitFD < 0)
+        GLCALL(glFinish());
+
     GLCALL(glBindFramebuffer(GL_FRAMEBUFFER, 0));
     GLCALL(glBindRenderbuffer(GL_RENDERBUFFER, 0));
 
