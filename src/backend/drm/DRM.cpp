@@ -148,6 +148,18 @@ static bool isUsableCursorFB(SP<CDRMFB> fb) {
     return BUFFER && BUFFER->dmabuf().modifier != DRM_FORMAT_MOD_INVALID;
 }
 
+// whether a plane advertises the buffer's format and modifier. Implicit modifiers are left for the kernel to judge.
+static bool planeTakesBuffer(SP<SDRMPlane> plane, SP<IBuffer> buffer) {
+    if (!plane || !buffer)
+        return true;
+
+    const auto ATTRS = buffer->dmabuf();
+    if (!ATTRS.success || ATTRS.modifier == DRM_FORMAT_MOD_INVALID)
+        return true;
+
+    return std::ranges::any_of(plane->formats, [&ATTRS](const auto& f) { return f.drmFormat == ATTRS.format && std::ranges::contains(f.modifiers, ATTRS.modifier); });
+}
+
 static std::string canonicalDevicePath(SP<CBackend> backend, const std::string& path) {
     std::error_code ec;
     auto            canonicalFilePath = std::filesystem::canonical(path, ec);
@@ -2620,6 +2632,9 @@ bool Aquamarine::CDRMOutput::prepareAsyncCommitData(const COutputState::CSnapsho
         data.outputState.explicitInFence = mgpuFence.get();
 
         drmFB = CDRMFB::create(NEW_BUFFER, backend, nullptr);
+    } else if (backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI && (backend->cpuCopyFallback || !planeTakesBuffer(connector->crtc->primary, STATE.buffer))) {
+        requiresSync = true;
+        return false;
     } else
         drmFB = CDRMFB::create(STATE.buffer, backend, nullptr);
 
@@ -2874,12 +2889,14 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
         } else {
             const bool EVDI = backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI;
 
-            if (!(EVDI && backend->cpuCopyFallback))
+            // the primary GPU's modifiers (e.g. NVIDIA's block linear) import fine, but the kernel rejects them at commit time
+            const bool CPU_COPY = EVDI && (backend->cpuCopyFallback || !planeTakesBuffer(connector->crtc->primary, STATE.buffer));
+            if (!CPU_COPY)
                 drmFB = CDRMFB::create(STATE.buffer, backend, nullptr); // will return attachment if present
 
             if (!drmFB && EVDI && backend->dumbAllocator) {
                 if (!backend->cpuCopyFallback) {
-                    backend->backend->log(AQ_LOG_DEBUG, std::format("drm: direct KMS import of primary buffer failed on {}, switching to dumb-buffer CPU copy", backend->gpuName));
+                    backend->backend->log(AQ_LOG_DEBUG, std::format("drm: primary buffer can't be scanned out on {}, switching to dumb-buffer CPU copy", backend->gpuName));
                     backend->cpuCopyFallback = true;
                 }
 
