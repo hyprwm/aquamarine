@@ -982,6 +982,12 @@ void Aquamarine::CDRMBackend::buildGlFormats(const std::vector<SGLFormat>& fmts)
     glFormats = std::move(result);
 }
 
+// whether KMS still has the connector bound to its CRTC. Atomic only, legacy has no CRTC_ID prop.
+static bool kmsHoldsCRTC(int fd, SP<SDRMConnector> conn) {
+    uint64_t value = 0;
+    return conn->crtc && conn->props.values.crtc_id && getDRMProp(fd, conn->id, conn->props.values.crtc_id, &value) && value == conn->crtc->id;
+}
+
 void Aquamarine::CDRMBackend::recheckCRTCs() {
     if (connectors.empty() || crtcs.empty())
         return;
@@ -1095,8 +1101,14 @@ void Aquamarine::CDRMBackend::recheckCRTCs() {
         if (c->status == DRM_MODE_CONNECTED || c->tilingRedundant)
             continue;
 
-        if (c->crtc)
+        if (c->crtc) {
             backend->log(AQ_LOG_DEBUG, std::format("drm: {} is not connected, clearing stale crtc {}", c->szName, c->crtc->id));
+
+            // without an output nothing else releases it in KMS (e.g. a former redundant tile, or firmware's binding)
+            if (!c->output && sessionActive() && kmsHoldsCRTC(gpu->fd, c) && !c->disableKMS())
+                backend->log(AQ_LOG_ERROR, std::format("drm: Failed to disable stale crtc {} of {} in KMS", c->crtc->id, c->szName));
+        }
+
         c->setCRTC(nullptr);
     }
 
@@ -2209,21 +2221,11 @@ void Aquamarine::SDRMConnector::disconnect() {
     // normal output commits reject disconnected connectors, so disable KMS
     // directly before releasing the output and its framebuffer references.
     if (crtc && backend->backend->session && backend->backend->session->active && output->enabledState) {
-        const auto QUEUE_KEY = crtc->id;
-        if (backend->pauseCommitQueue(QUEUE_KEY)) {
-            CScopeGuard             resume([this, QUEUE_KEY] { backend->resumeCommitQueue(QUEUE_KEY); });
-            SDRMConnectorCommitData data = {};
-            data.modeset                 = true;
-            data.blocking                = true;
-            data.committed               = COutputState::AQ_OUTPUT_STATE_ENABLED;
-
-            if (backend->impl->commit(self.lock(), data)) {
-                output->enabledState = false;
-                backend->log(AQ_LOG_DEBUG, std::format("drm: Disabled KMS output {} before disconnect", szName));
-            } else
-                backend->log(AQ_LOG_ERROR, std::format("drm: Failed to disable KMS output {} before disconnect", szName));
+        if (disableKMS()) {
+            output->enabledState = false;
+            backend->log(AQ_LOG_DEBUG, std::format("drm: Disabled KMS output {} before disconnect", szName));
         } else
-            backend->log(AQ_LOG_ERROR, std::format("drm: Failed to pause commit queue for disconnect of {}", szName));
+            backend->log(AQ_LOG_ERROR, std::format("drm: Failed to disable KMS output {} before disconnect", szName));
     }
 
     status = DRM_MODE_DISCONNECTED;
@@ -2231,6 +2233,25 @@ void Aquamarine::SDRMConnector::disconnect() {
 
     output->events.destroy.emit();
     output.reset();
+}
+
+bool Aquamarine::SDRMConnector::disableKMS() {
+    if (!crtc)
+        return false;
+
+    const auto QUEUE_KEY = crtc->id;
+    if (!backend->pauseCommitQueue(QUEUE_KEY)) {
+        backend->log(AQ_LOG_ERROR, std::format("drm: Failed to pause commit queue to disable {}", szName));
+        return false;
+    }
+
+    CScopeGuard             resume([this, QUEUE_KEY] { backend->resumeCommitQueue(QUEUE_KEY); });
+    SDRMConnectorCommitData data = {};
+    data.modeset                 = true;
+    data.blocking                = true;
+    data.committed               = COutputState::AQ_OUTPUT_STATE_ENABLED;
+
+    return backend->impl->commit(self.lock(), data);
 }
 
 bool Aquamarine::SDRMConnector::commitState(SDRMConnectorCommitData& data) {
