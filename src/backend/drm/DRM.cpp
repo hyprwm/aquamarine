@@ -119,6 +119,35 @@ static int gpuNumBuiltinPanels(const SP<CSessionDevice> gpu) {
     return num;
 }
 
+static std::string canonicalDevicePath(SP<CBackend> backend, const std::string& path) {
+    std::error_code ec;
+    auto            canonicalFilePath = std::filesystem::canonical(path, ec);
+
+    // TODO: Verify that the path is a valid DRM device. (https://gitlab.freedesktop.org/wlroots/wlroots/-/blob/master/backend/session/session.c?ref_type=heads#L369-387)
+    if (ec) {
+        backend->log(AQ_LOG_ERROR, std::format("drm: Failed to canonicalize path {}", path));
+        return path;
+    }
+
+    return canonicalFilePath.string();
+}
+
+// canonicalized AQ_DRM_DEVICES, nullopt if unset
+static std::optional<std::vector<std::string>> explicitDRMDevices(SP<CBackend> backend) {
+    const auto EXPLICIT_GPUS = getenv("AQ_DRM_DEVICES");
+    if (!EXPLICIT_GPUS)
+        return std::nullopt;
+
+    backend->log(AQ_LOG_DEBUG, std::format("drm: Explicit device list {}", EXPLICIT_GPUS));
+
+    std::vector<std::string> result;
+    for (auto const& d : Hyprutils::String::CVarList(EXPLICIT_GPUS, 0, ':', true)) {
+        result.emplace_back(canonicalDevicePath(backend, d));
+    }
+
+    return result;
+}
+
 static std::vector<SP<CSessionDevice>> scanGPUs(SP<CBackend> backend) {
     auto enumerate = enumDRMCards(backend->session->udevHandle);
 
@@ -200,38 +229,11 @@ static std::vector<SP<CSessionDevice>> scanGPUs(SP<CBackend> backend) {
 
     std::vector<SP<CSessionDevice>> vecDevices;
 
-    auto                            explicitGpus = getenv("AQ_DRM_DEVICES");
-    if (explicitGpus) {
-        backend->log(AQ_LOG_DEBUG, std::format("drm: Explicit device list {}", explicitGpus));
-        Hyprutils::String::CVarList explicitDevices(explicitGpus, 0, ':', true);
-
-        // Iterate over GPUs and canonicalize the paths
-        for (auto& d : explicitDevices) {
-            std::error_code ec;
-
-            auto            canonicalFilePath = std::filesystem::canonical(d, ec);
-
-            // If there is an error, log and continue.
-            // TODO: Verify that the path is a valid DRM device. (https://gitlab.freedesktop.org/wlroots/wlroots/-/blob/master/backend/session/session.c?ref_type=heads#L369-387)
-            if (ec) {
-                backend->log(AQ_LOG_ERROR, std::format("drm: Failed to canonicalize path {}", d));
-                continue;
-            }
-
-            d = canonicalFilePath.string();
-        }
-
-        for (auto const& d : explicitDevices) {
+    if (const auto EXPLICIT = explicitDRMDevices(backend); EXPLICIT) {
+        for (auto const& d : *EXPLICIT) {
             bool found = false;
             for (auto const& vd : devices) {
-                std::error_code ec;
-                auto            canonicalFilePath = std::filesystem::canonical(vd->path, ec);
-                if (ec) {
-                    backend->log(AQ_LOG_ERROR, std::format("drm: Failed to canonicalize path {}", d));
-                    canonicalFilePath = vd->path;
-                }
-
-                if (canonicalFilePath == d) {
+                if (canonicalDevicePath(backend, vd->path) == d) {
                     vecDevices.emplace_back(vd);
                     found = true;
                     break;
