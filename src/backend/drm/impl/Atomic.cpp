@@ -78,14 +78,15 @@ bool Aquamarine::CDRMAtomicRequest::restateConnectors(SP<SDRMConnector> self) {
         add(c->crtc->id, c->crtc->props.values.active, 1);
         add(c->id, c->props.values.crtc_id, c->crtc->id);
 
-        // A head that has not scanned out yet has no buffer to restate; its
-        // existing plane state carries over untouched, which is what we want.
-        if (c->crtc->primary && c->crtc->primary->front) {
+        // A head that has not scanned out yet, or whose buffer is gone, has nothing to restate;
+        // its existing plane state carries over untouched, which is what we want.
+        const auto FRONT = c->crtc->primary ? c->crtc->primary->front : nullptr;
+        if (FRONT && !FRONT->dead && !FRONT->buffer.expired()) {
             // planeProps reads per-connector state off `conn`, so point it at the
             // head we are restating rather than ours.
             const auto saved = conn;
             conn             = c;
-            planeProps(c->crtc->primary, c->crtc->primary->front, c->crtc->id, {}, c->atomic.colorRange);
+            planeProps(c->crtc->primary, FRONT, c->crtc->id, {}, c->atomic.colorRange);
             conn = saved;
         }
 
