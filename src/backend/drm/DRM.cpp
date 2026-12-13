@@ -654,7 +654,7 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
         auto& MODE = STATE.customMode ? STATE.customMode : STATE.mode;
 
         if (!MODE) {
-            backend->log(AQ_LOG_WARNING, "drm: Connector {} has output but state has no mode, will send a reset state event later.");
+            backend->log(AQ_LOG_WARNING, std::format("drm: Connector {} has output but state has no mode, will send a reset state event later.", c->szName));
             noMode.emplace_back(c);
             continue;
         }
@@ -703,8 +703,10 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
                      std::format("drm: Restoring crtc {} with clock {} hdisplay {} vdisplay {} vrefresh {}", c->crtc->id, data.modeInfo.clock, data.modeInfo.hdisplay,
                                  data.modeInfo.vdisplay, data.modeInfo.vrefresh));
 
-        if (!impl->commit(c, data))
-            backend->log(AQ_LOG_ERROR, std::format("drm: crtc {} failed restore", c->crtc->id));
+        if (!impl->commit(c, data)) {
+            backend->log(AQ_LOG_ERROR, std::format("drm: crtc {} failed restore, will send a reset state event later", c->crtc->id));
+            noMode.emplace_back(c);
+        }
     }
 
     for (auto const& c : noMode) {
