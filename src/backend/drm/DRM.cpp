@@ -107,7 +107,8 @@ static int gpuNumBuiltinPanels(const SP<CSessionDevice> gpu) {
         if (!drmConn)
             continue;
 
-        if (drmConn->connection == DRM_MODE_CONNECTED &&
+        // some firmware exposes connected ghost panels without modes
+        if (drmConn->connection == DRM_MODE_CONNECTED && drmConn->count_modes > 0 &&
             (drmConn->connector_type == DRM_MODE_CONNECTOR_LVDS || drmConn->connector_type == DRM_MODE_CONNECTOR_eDP || drmConn->connector_type == DRM_MODE_CONNECTOR_DSI))
             num++;
 
