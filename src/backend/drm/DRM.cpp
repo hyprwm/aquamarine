@@ -1209,10 +1209,28 @@ bool Aquamarine::CDRMBackend::registerGPU(SP<CSessionDevice> gpu_, SP<CDRMBacken
 
     gpuName = drmName ? drmName : "unknown";
 
+    drmDevicePtr drmDev = nullptr;
+
+    int          renderNodeError = drmGetDevice2(gpu->fd, 0, &drmDev);
+
+    if (renderNodeError != 0)
+        backend->log(AQ_LOG_ERROR, std::format("drm: drmGetDevice2 failed for {}: {}", gpuName, strerror(-renderNodeError)));
+    else {
+        m_hasRenderNode = (drmDev->available_nodes & (1 << DRM_NODE_RENDER)) != 0;
+        backend->log(AQ_LOG_DEBUG, std::format("drm: {} has render node: {}", gpuName, m_hasRenderNode));
+    }
+
+    drmFreeDevice(&drmDev);
+
     auto drmVerName = drmVer && drmVer->name ? drmVer->name : "unknown";
     driver          = driverFromName(drmVerName);
     if (driver == AQ_BACKEND_GPU_DRIVER_EVDI) {
         // DisplayLink/evdi exposes KMS without a usable EGL renderer. Keep primary so its output swapchain stays LINEAR.
+        rendererRequired = false;
+    }
+
+    if (!m_hasRenderNode) {
+        // If GPU does not have a render node it is moved to use direct import and then copy by CPU
         rendererRequired = false;
     }
 
@@ -2632,13 +2650,14 @@ bool Aquamarine::CDRMOutput::prepareAsyncCommitData(const COutputState::CSnapsho
         data.outputState.explicitInFence = mgpuFence.get();
 
         drmFB = CDRMFB::create(NEW_BUFFER, backend, nullptr);
-    } else if (backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI && (backend->cpuCopyFallback || !planeTakesBuffer(connector->crtc->primary, STATE.buffer))) {
+    } else if ((backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI || !backend->m_hasRenderNode) &&
+               (backend->cpuCopyFallback || !planeTakesBuffer(connector->crtc->primary, STATE.buffer))) {
         requiresSync = true;
         return false;
     } else
         drmFB = CDRMFB::create(STATE.buffer, backend, nullptr);
 
-    if (!drmFB && backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI) {
+    if (!drmFB && (backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI || !backend->m_hasRenderNode)) {
         requiresSync = true;
         return false;
     }
@@ -2750,7 +2769,7 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
     }
 
     if ((COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_BUFFER) && STATE.buffer->attachments.has<CDRMBufferUnimportable>() &&
-        backend->driver != AQ_BACKEND_GPU_DRIVER_EVDI) {
+        backend->driver != AQ_BACKEND_GPU_DRIVER_EVDI && backend->m_hasRenderNode) {
         TRACE(backend->backend->log(AQ_LOG_TRACE, "drm: Cannot commit a KMS-unimportable buffer."));
         return false;
     }
@@ -2887,14 +2906,14 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
 
             drmFB = CDRMFB::create(NEWAQBUF, backend, nullptr); // will return attachment if present
         } else {
-            const bool EVDI = backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI;
+            const bool CPU_COPY_CAPABLE = backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI || !backend->m_hasRenderNode;
 
             // the primary GPU's modifiers (e.g. NVIDIA's block linear) import fine, but the kernel rejects them at commit time
-            const bool CPU_COPY = EVDI && (backend->cpuCopyFallback || !planeTakesBuffer(connector->crtc->primary, STATE.buffer));
+            const bool CPU_COPY = CPU_COPY_CAPABLE && (backend->cpuCopyFallback || !planeTakesBuffer(connector->crtc->primary, STATE.buffer));
             if (!CPU_COPY)
                 drmFB = CDRMFB::create(STATE.buffer, backend, nullptr); // will return attachment if present
 
-            if (!drmFB && EVDI && backend->dumbAllocator) {
+            if (!drmFB && CPU_COPY_CAPABLE && backend->dumbAllocator) {
                 if (!backend->cpuCopyFallback) {
                     backend->backend->log(AQ_LOG_DEBUG, std::format("drm: primary buffer can't be scanned out on {}, switching to dumb-buffer CPU copy", backend->gpuName));
                     backend->cpuCopyFallback = true;
@@ -2902,7 +2921,7 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
 
                 SP<CDRMRenderer> primaryRenderer = backend->primary ? backend->primary->rendererState.renderer : nullptr;
                 if (!primaryRenderer) {
-                    backend->backend->log(AQ_LOG_ERROR, "drm: evdi CPU copy requires a primary renderer");
+                    backend->backend->log(AQ_LOG_ERROR, "drm: CPU copy requires a primary renderer");
                     return false;
                 }
 
@@ -2913,7 +2932,7 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
                 auto blitResult = primaryRenderer->blit(STATE.buffer, NEWAQBUF, nullptr,
                                                         (COMMITTED & COutputState::eOutputStateProperties::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) ? STATE.explicitInFence : -1);
                 if (!blitResult.success) {
-                    backend->backend->log(AQ_LOG_ERROR, "drm: evdi: primary blit into dumb buffer failed");
+                    backend->backend->log(AQ_LOG_ERROR, "drm: primary blit into dumb buffer failed");
                     return false;
                 }
 
@@ -3310,7 +3329,7 @@ uint32_t Aquamarine::CDRMOutput::commitCapabilities() const {
     if (!backend || !backend->commitThread || !backend->atomic)
         return 0;
 
-    // queued commits only do direct imports, the evdi CPU copy goes through commitState
+    // queued commits only do direct imports, the CPU copy fallback (evdi and devices without a render node) goes through commitState
     if (backend->cpuCopyFallback)
         return 0;
 
@@ -3350,7 +3369,7 @@ Aquamarine::IOutput::SCommitSubmission Aquamarine::CDRMOutput::commitAsync(const
     if (!STATE.buffer || !STATE.enabled || STATE.drmFormat == DRM_FORMAT_INVALID)
         return {.error = EINVAL};
     if (STATE.buffer->attachments.has<CDRMBufferUnimportable>())
-        return {.error = backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI ? ENOTSUP : EINVAL};
+        return {.error = (backend->driver == AQ_BACKEND_GPU_DRIVER_EVDI || !backend->m_hasRenderNode) ? ENOTSUP : EINVAL};
     if (STATE.adaptiveSync && !(CAPABILITIES & AQ_OUTPUT_COMMIT_CAPABILITY_VRR))
         return {.error = ENOTSUP};
     if (STATE.presentationMode == AQ_OUTPUT_PRESENTATION_IMMEDIATE && !(CAPABILITIES & AQ_OUTPUT_COMMIT_CAPABILITY_TEARING))
