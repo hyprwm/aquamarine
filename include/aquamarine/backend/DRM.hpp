@@ -159,7 +159,7 @@ namespace Aquamarine {
             uint32_t props[19] = {0};
         };
         UDRMPlaneProps        props;
-        std::vector<uint32_t> unknownProperies;
+        std::vector<uint32_t> unknownProperties;
 
         // only valid when color_range != 0
         union UDRMPlaneColorRange {
@@ -236,7 +236,7 @@ namespace Aquamarine {
             uint32_t props[9] = {0};
         };
         UDRMCRTCProps         props;
-        std::vector<uint32_t> unknownProperies;
+        std::vector<uint32_t> unknownProperties;
     };
 
     class CDRMOutput : public IOutput {
@@ -457,7 +457,7 @@ namespace Aquamarine {
             uint32_t props[15] = {0};
         };
         UDRMConnectorProps    props;
-        std::vector<uint32_t> unknownProperies;
+        std::vector<uint32_t> unknownProperties;
 
         union UDRMConnectorColorspace {
             struct {

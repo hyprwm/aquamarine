@@ -454,14 +454,14 @@ void Aquamarine::CDRMAtomicRequest::resetProps(uint32_t id, const std::vector<ui
 void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CSharedPointer<SDRMConnector> connector) {
     if (!connector)
         return;
-    resetProps(connector->id, connector->unknownProperies);
+    resetProps(connector->id, connector->unknownProperties);
     resetUnknownProps(connector->crtc);
 }
 
 void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CSharedPointer<SDRMCRTC> crtc) {
     if (!crtc)
         return;
-    resetProps(crtc->id, crtc->unknownProperies);
+    resetProps(crtc->id, crtc->unknownProperties);
     resetUnknownProps(crtc->primary);
     resetUnknownProps(crtc->cursor);
     for (const auto& plane : crtc->planes) {
@@ -472,7 +472,7 @@ void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CShared
 void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane) {
     if (!plane)
         return;
-    resetProps(plane->id, plane->unknownProperies);
+    resetProps(plane->id, plane->unknownProperties);
 }
 
 void Aquamarine::CDRMAtomicRequest::destroyCommitBlobs(SDRMConnectorCommitData& data) {

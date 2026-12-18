@@ -104,7 +104,7 @@ namespace Aquamarine {
         return strcmp(key, elem->name);
     }
 
-    static bool scanProperties(int fd, uint32_t id, uint32_t type, uint32_t* result, const prop_info* info, size_t info_len, std::vector<uint32_t>& unknownProperies) {
+    static bool scanProperties(int fd, uint32_t id, uint32_t type, uint32_t* result, const prop_info* info, size_t info_len, std::vector<uint32_t>& unknownProperties) {
         drmModeObjectProperties* props = drmModeObjectGetProperties(fd, id, type);
         if (!props)
             return false;
@@ -118,7 +118,7 @@ namespace Aquamarine {
             if (p)
                 result[p->index] = prop->prop_id;
             else
-                unknownProperies.push_back(prop->prop_id);
+                unknownProperties.push_back(prop->prop_id);
 
             drmModeFreeProperty(prop);
         }
@@ -143,8 +143,8 @@ namespace Aquamarine {
         return true;
     }
 
-    bool getDRMConnectorProps(int fd, uint32_t id, SDRMConnector::UDRMConnectorProps* out, std::vector<uint32_t>& unknownProperies) {
-        return scanProperties(fd, id, DRM_MODE_OBJECT_CONNECTOR, out->props, connector_info, sizeof(connector_info) / sizeof(connector_info[0]), unknownProperies);
+    bool getDRMConnectorProps(int fd, uint32_t id, SDRMConnector::UDRMConnectorProps* out, std::vector<uint32_t>& unknownProperties) {
+        return scanProperties(fd, id, DRM_MODE_OBJECT_CONNECTOR, out->props, connector_info, sizeof(connector_info) / sizeof(connector_info[0]), unknownProperties);
     }
 
     bool getDRMConnectorColorspace(int fd, uint32_t id, SDRMConnector::UDRMConnectorColorspace* out) {
@@ -155,12 +155,12 @@ namespace Aquamarine {
         return scanPropertyEnum(fd, id, out->props, broadcast_rgb_info, sizeof(broadcast_rgb_info) / sizeof(broadcast_rgb_info[0]));
     }
 
-    bool getDRMCRTCProps(int fd, uint32_t id, SDRMCRTC::UDRMCRTCProps* out, std::vector<uint32_t>& unknownProperies) {
-        return scanProperties(fd, id, DRM_MODE_OBJECT_CRTC, out->props, crtc_info, sizeof(crtc_info) / sizeof(crtc_info[0]), unknownProperies);
+    bool getDRMCRTCProps(int fd, uint32_t id, SDRMCRTC::UDRMCRTCProps* out, std::vector<uint32_t>& unknownProperties) {
+        return scanProperties(fd, id, DRM_MODE_OBJECT_CRTC, out->props, crtc_info, sizeof(crtc_info) / sizeof(crtc_info[0]), unknownProperties);
     }
 
-    bool getDRMPlaneProps(int fd, uint32_t id, SDRMPlane::UDRMPlaneProps* out, std::vector<uint32_t>& unknownProperies) {
-        return scanProperties(fd, id, DRM_MODE_OBJECT_PLANE, out->props, plane_info, sizeof(plane_info) / sizeof(plane_info[0]), unknownProperies);
+    bool getDRMPlaneProps(int fd, uint32_t id, SDRMPlane::UDRMPlaneProps* out, std::vector<uint32_t>& unknownProperties) {
+        return scanProperties(fd, id, DRM_MODE_OBJECT_PLANE, out->props, plane_info, sizeof(plane_info) / sizeof(plane_info[0]), unknownProperties);
     }
 
     bool getDRMPlaneColorRange(int fd, uint32_t id, SDRMPlane::UDRMPlaneColorRange* out) {

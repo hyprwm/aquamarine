@@ -918,7 +918,7 @@ bool Aquamarine::CDRMBackend::initResources() {
 
         CRTC->legacy.gammaSize = drmCRTC->gamma_size;
 
-        if (!getDRMCRTCProps(gpu->fd, CRTC->id, &CRTC->props, CRTC->unknownProperies)) {
+        if (!getDRMCRTCProps(gpu->fd, CRTC->id, &CRTC->props, CRTC->unknownProperties)) {
             backend->log(AQ_LOG_ERROR, std::format("drm: getDRMCRTCProps for crtc {} failed", CRTC->id));
             return false;
         }
@@ -1845,13 +1845,13 @@ Hyprutils::Memory::CWeakPointer<IBackendImplementation> Aquamarine::CDRMBackend:
 bool Aquamarine::SDRMPlane::init(drmModePlane* plane) {
     id = plane->plane_id;
 
-    if (!getDRMPlaneProps(backend->gpu->fd, id, &props, unknownProperies))
+    if (!getDRMPlaneProps(backend->gpu->fd, id, &props, unknownProperties))
         return false;
 
     if (props.values.color_range)
         getDRMPlaneColorRange(backend->gpu->fd, props.values.color_range, &colorRange);
 
-    for (const auto& id : unknownProperies) {
+    for (const auto& id : unknownProperties) {
         drmModePropertyRes* prop = drmModeGetProperty(backend->gpu->fd, id);
         if (!prop)
             continue;
@@ -2006,7 +2006,7 @@ SP<SDRMCRTC> Aquamarine::SDRMConnector::getCurrentCRTC(const drmModeConnector* c
 }
 
 bool Aquamarine::SDRMConnector::init(drmModeConnector* connector) {
-    if (!getDRMConnectorProps(backend->gpu->fd, id, &props, unknownProperies))
+    if (!getDRMConnectorProps(backend->gpu->fd, id, &props, unknownProperties))
         return false;
     if (props.values.Colorspace)
         getDRMConnectorColorspace(backend->gpu->fd, props.values.Colorspace, &colorspace);
