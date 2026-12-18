@@ -344,10 +344,11 @@ namespace Aquamarine {
             // can skip re-emitting unchanged values (some displays, notably samsung TVs,
             // renegotiate the avi infoframe whenever connector_state appears in a commit,
             // causing per-frame blanking, see #265).
-            uint64_t maxBpc      = 0;
-            uint64_t colorspace  = 0;
-            uint16_t contentType = 0;
-            uint32_t crtcID      = 0;
+            uint64_t maxBpc       = 0;
+            uint64_t colorspace   = 0;
+            uint64_t broadcastRGB = 0;
+            uint16_t contentType  = 0;
+            uint32_t crtcID       = 0;
 
             // true if the max_bpc property was actually added to the atomic request
             // (i.e. not skipped as an unchanged cached value on a page-flip). only when
@@ -424,12 +425,13 @@ namespace Aquamarine {
 
             // last connector_state values successfully committed to the kernel. used
             // to skip re-emitting unchanged values on page-flips (see #265).
-            uint64_t          maxBpc      = 0;
-            uint64_t          colorspace  = 0;
-            uint16_t          contentType = 0;
-            uint32_t          crtcID      = 0;
-            bool              propsCached = false;
-            eOutputColorRange colorRange  = AQ_OUTPUT_COLOR_RANGE_AUTO;
+            uint64_t          maxBpc       = 0;
+            uint64_t          colorspace   = 0;
+            uint64_t          broadcastRGB = 0;
+            uint16_t          contentType  = 0;
+            uint32_t          crtcID       = 0;
+            bool              propsCached  = false;
+            eOutputColorRange colorRange   = AQ_OUTPUT_COLOR_RANGE_AUTO;
         } atomic;
 
         union UDRMConnectorProps {

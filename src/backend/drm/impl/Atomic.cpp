@@ -224,7 +224,7 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
     // modeset, on the first commit, or when a value actually changes. (see #265)
     const bool     forceConnProps = data.modeset || !connector->atomic.propsCached;
     const uint32_t newCrtcID      = enable ? connector->crtc->id : 0;
-    uint64_t       newMaxBpc = 0, newColorspace = 0;
+    uint64_t       newMaxBpc = 0, newColorspace = 0, newBroadcastRGB = 0;
     uint16_t       newContentType = 0;
     bool           maxBpcEmitted  = false;
 
@@ -270,14 +270,13 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
         }
 
         if (connector->props.values.BroadcastRGB) {
-            std::optional<uint32_t> rangeVal;
             switch (STATE.colorRange) {
-                case AQ_OUTPUT_COLOR_RANGE_FULL: rangeVal = connector->broadcastRGB.values.Full; break;
-                case AQ_OUTPUT_COLOR_RANGE_LIMITED: rangeVal = connector->broadcastRGB.values.Limited; break;
-                case AQ_OUTPUT_COLOR_RANGE_AUTO: rangeVal = connector->broadcastRGB.values.Automatic; break;
+                case AQ_OUTPUT_COLOR_RANGE_FULL: newBroadcastRGB = connector->broadcastRGB.values.Full; break;
+                case AQ_OUTPUT_COLOR_RANGE_LIMITED: newBroadcastRGB = connector->broadcastRGB.values.Limited; break;
+                case AQ_OUTPUT_COLOR_RANGE_AUTO: newBroadcastRGB = connector->broadcastRGB.values.Automatic; break;
             }
-            if (rangeVal)
-                add(connector->id, connector->props.values.BroadcastRGB, *rangeVal);
+            if (forceConnProps || connector->atomic.broadcastRGB != newBroadcastRGB)
+                add(connector->id, connector->props.values.BroadcastRGB, newBroadcastRGB);
         }
 
         if (connector->props.values.hdr_output_metadata && data.atomic.hdrd)
@@ -299,6 +298,7 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
     data.atomic.maxBpc        = newMaxBpc;
     data.atomic.maxBpcEmitted = maxBpcEmitted;
     data.atomic.colorspace    = newColorspace;
+    data.atomic.broadcastRGB  = newBroadcastRGB;
     data.atomic.contentType   = newContentType;
     data.atomic.crtcID        = newCrtcID;
 
@@ -325,7 +325,8 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
         for (const auto& planeData : data.planes) {
             if (planeData.fb) {
                 planeProps(planeData.plane, planeData.fb, connector->crtc->id, {}, STATE.colorRange);
-                add(planeData.plane->id, planeData.plane->props.values.fb_damage_clips, planeData.damage);
+                if (planeData.plane->props.values.fb_damage_clips && planeData.damage)
+                    add(planeData.plane->id, planeData.plane->props.values.fb_damage_clips, planeData.damage);
             } else {
                 planeProps(planeData.plane, nullptr, 0, {});
             }
@@ -514,13 +515,14 @@ void Aquamarine::CDRMAtomicRequest::apply(SDRMConnectorCommitData& data) {
     if (data.test)
         return;
 
-    conn->atomic.maxBpc      = data.atomic.maxBpc;
-    conn->atomic.colorspace  = data.atomic.colorspace;
-    conn->atomic.contentType = data.atomic.contentType;
-    conn->atomic.crtcID      = data.atomic.crtcID;
-    conn->atomic.propsCached = true;
-    conn->atomic.colorRange  = data.outputState.colorRange;
-    conn->atomic.vrrEnabled  = data.enabled && data.mainFB && data.outputState.adaptiveSync;
+    conn->atomic.maxBpc       = data.atomic.maxBpc;
+    conn->atomic.colorspace   = data.atomic.colorspace;
+    conn->atomic.broadcastRGB = data.atomic.broadcastRGB;
+    conn->atomic.contentType  = data.atomic.contentType;
+    conn->atomic.crtcID       = data.atomic.crtcID;
+    conn->atomic.propsCached  = true;
+    conn->atomic.colorRange   = data.outputState.colorRange;
+    conn->atomic.vrrEnabled   = data.enabled && data.mainFB && data.outputState.adaptiveSync;
     if (conn->output)
         conn->output->vrrActive = conn->atomic.vrrEnabled;
     if (data.atomic.ctmd)
