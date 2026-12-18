@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <drm_mode.h>
+#include <vector>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <sys/mman.h>
@@ -223,7 +224,7 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
     // modeset, on the first commit, or when a value actually changes. (see #265)
     const bool     forceConnProps = data.modeset || !connector->atomic.propsCached;
     const uint32_t newCrtcID      = enable ? connector->crtc->id : 0;
-    uint64_t       newMaxBpc = 0, newColorspace = 0;
+    uint64_t       newMaxBpc = 0, newColorspace = 0, newBroadcastRGB = 0;
     uint16_t       newContentType = 0;
     bool           maxBpcEmitted  = false;
 
@@ -268,6 +269,16 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
                 add(connector->id, connector->props.values.Colorspace, newColorspace);
         }
 
+        if (connector->props.values.BroadcastRGB) {
+            switch (STATE.colorRange) {
+                case AQ_OUTPUT_COLOR_RANGE_FULL: newBroadcastRGB = connector->broadcastRGB.values.Full; break;
+                case AQ_OUTPUT_COLOR_RANGE_LIMITED: newBroadcastRGB = connector->broadcastRGB.values.Limited; break;
+                case AQ_OUTPUT_COLOR_RANGE_AUTO: newBroadcastRGB = connector->broadcastRGB.values.Automatic; break;
+            }
+            if (forceConnProps || connector->atomic.broadcastRGB != newBroadcastRGB)
+                add(connector->id, connector->props.values.BroadcastRGB, newBroadcastRGB);
+        }
+
         if (connector->props.values.hdr_output_metadata && data.atomic.hdrd)
             add(connector->id, connector->props.values.hdr_output_metadata, data.atomic.hdrBlob);
     } else
@@ -287,6 +298,7 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
     data.atomic.maxBpc        = newMaxBpc;
     data.atomic.maxBpcEmitted = maxBpcEmitted;
     data.atomic.colorspace    = newColorspace;
+    data.atomic.broadcastRGB  = newBroadcastRGB;
     data.atomic.contentType   = newContentType;
     data.atomic.crtcID        = newCrtcID;
 
@@ -310,6 +322,16 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
 
         planeProps(connector->crtc->primary, data.mainFB, connector->crtc->id, {}, STATE.colorRange);
 
+        for (const auto& planeData : data.planes) {
+            if (planeData.fb) {
+                planeProps(planeData.plane, planeData.fb, connector->crtc->id, {}, STATE.colorRange);
+                if (planeData.plane->props.values.fb_damage_clips && planeData.damage)
+                    add(planeData.plane->id, planeData.plane->props.values.fb_damage_clips, planeData.damage);
+            } else {
+                planeProps(planeData.plane, nullptr, 0, {});
+            }
+        }
+
         if (connector->output->supportsExplicit && (data.committed & COutputState::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) && STATE.explicitInFence >= 0)
             add(connector->crtc->primary->id, connector->crtc->primary->props.values.in_fence_fd, STATE.explicitInFence);
 
@@ -317,6 +339,9 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
             add(connector->crtc->primary->id, connector->crtc->primary->props.values.fb_damage_clips, data.atomic.fbDamage);
     } else {
         planeProps(connector->crtc->primary, nullptr, 0, {});
+        for (const auto& plane : connector->crtc->planes) {
+            planeProps(plane, nullptr, 0, {});
+        }
     }
 }
 
@@ -421,6 +446,43 @@ void Aquamarine::CDRMAtomicRequest::rollbackBlob(uint32_t* current, uint32_t nex
     destroyBlob(next);
 }
 
+void Aquamarine::CDRMAtomicRequest::resetProps(uint32_t id, const std::vector<uint32_t>& props) {
+    for (auto prop : props) {
+        add(id, prop, 0);
+    }
+}
+
+void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CSharedPointer<SDRMConnector> connector) {
+    if (!connector)
+        return;
+    resetProps(connector->id, connector->unknownProperties);
+    resetUnknownProps(connector->crtc);
+}
+
+void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CSharedPointer<SDRMCRTC> crtc) {
+    if (!crtc)
+        return;
+    resetProps(crtc->id, crtc->unknownProperties);
+    resetUnknownProps(crtc->primary);
+    resetUnknownProps(crtc->cursor);
+    for (const auto& plane : crtc->planes) {
+        resetUnknownProps(plane);
+    }
+}
+
+void Aquamarine::CDRMAtomicRequest::resetUnknownProps(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane) {
+    if (!plane)
+        return;
+    resetProps(plane->id, plane->unknownProperties);
+}
+
+void Aquamarine::CDRMAtomicRequest::destroyCommitBlobs(SDRMConnectorCommitData& data) {
+    destroyBlob(data.atomic.fbDamage);
+    for (const auto& plane : data.planes) {
+        destroyBlob(plane.damage);
+    }
+}
+
 void Aquamarine::CDRMAtomicRequest::rollback(SDRMConnectorCommitData& data) {
     if (!conn)
         return;
@@ -431,7 +493,8 @@ void Aquamarine::CDRMAtomicRequest::rollback(SDRMConnectorCommitData& data) {
     rollbackBlob(&conn->crtc->atomic.gammaLut, data.atomic.gammaLut);
     rollbackBlob(&conn->crtc->atomic.ctm, data.atomic.ctmBlob);
     rollbackBlob(&conn->crtc->atomic.hdr, data.atomic.hdrBlob);
-    destroyBlob(data.atomic.fbDamage);
+
+    destroyCommitBlobs(data);
 }
 
 void Aquamarine::CDRMAtomicRequest::apply(SDRMConnectorCommitData& data) {
@@ -447,18 +510,19 @@ void Aquamarine::CDRMAtomicRequest::apply(SDRMConnectorCommitData& data) {
     commitBlob(&conn->crtc->atomic.gammaLut, data.atomic.gammaLut);
     commitBlob(&conn->crtc->atomic.ctm, data.atomic.ctmBlob);
     commitBlob(&conn->crtc->atomic.hdr, data.atomic.hdrBlob);
-    destroyBlob(data.atomic.fbDamage);
+    destroyCommitBlobs(data);
 
     if (data.test)
         return;
 
-    conn->atomic.maxBpc      = data.atomic.maxBpc;
-    conn->atomic.colorspace  = data.atomic.colorspace;
-    conn->atomic.contentType = data.atomic.contentType;
-    conn->atomic.crtcID      = data.atomic.crtcID;
-    conn->atomic.propsCached = true;
-    conn->atomic.colorRange  = data.outputState.colorRange;
-    conn->atomic.vrrEnabled  = data.enabled && data.mainFB && data.outputState.adaptiveSync;
+    conn->atomic.maxBpc       = data.atomic.maxBpc;
+    conn->atomic.colorspace   = data.atomic.colorspace;
+    conn->atomic.broadcastRGB = data.atomic.broadcastRGB;
+    conn->atomic.contentType  = data.atomic.contentType;
+    conn->atomic.crtcID       = data.atomic.crtcID;
+    conn->atomic.propsCached  = true;
+    conn->atomic.colorRange   = data.outputState.colorRange;
+    conn->atomic.vrrEnabled   = data.enabled && data.mainFB && data.outputState.adaptiveSync;
     if (conn->output)
         conn->output->vrrActive = conn->atomic.vrrEnabled;
     if (data.atomic.ctmd)

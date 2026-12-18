@@ -5,8 +5,10 @@
 #include "../output/Output.hpp"
 #include "../input/Input.hpp"
 #include "FrameScheduler.hpp"
+#include <cstdint>
 #include <hyprutils/memory/WeakPtr.hpp>
 #include <hyprutils/memory/Atomic.hpp>
+#include <vector>
 #include <wayland-client.h>
 #include <xf86drmMode.h>
 #include <memory>
@@ -156,7 +158,8 @@ namespace Aquamarine {
             } values;
             uint32_t props[19] = {0};
         };
-        UDRMPlaneProps props;
+        UDRMPlaneProps        props;
+        std::vector<uint32_t> unknownProperties;
 
         // only valid when color_range != 0
         union UDRMPlaneColorRange {
@@ -207,10 +210,11 @@ namespace Aquamarine {
             bool ctmStateKnown = false;
         } atomic;
 
-        Hyprutils::Memory::CSharedPointer<SDRMPlane> primary;
-        Hyprutils::Memory::CSharedPointer<SDRMPlane> cursor;
-        Hyprutils::Memory::CWeakPointer<CDRMBackend> backend;
-        Hyprutils::Memory::CSharedPointer<CDRMFB>    pendingCursor;
+        Hyprutils::Memory::CSharedPointer<SDRMPlane>              primary;
+        Hyprutils::Memory::CSharedPointer<SDRMPlane>              cursor;
+        std::vector<Hyprutils::Memory::CSharedPointer<SDRMPlane>> planes; // other planes go here
+        Hyprutils::Memory::CWeakPointer<CDRMBackend>              backend;
+        Hyprutils::Memory::CSharedPointer<CDRMFB>                 pendingCursor;
 
         union UDRMCRTCProps {
             struct {
@@ -230,7 +234,8 @@ namespace Aquamarine {
             } values;
             uint32_t props[9] = {0};
         };
-        UDRMCRTCProps props;
+        UDRMCRTCProps         props;
+        std::vector<uint32_t> unknownProperties;
     };
 
     class CDRMOutput : public IOutput {
@@ -254,6 +259,8 @@ namespace Aquamarine {
         virtual bool                                                      pendingIdleFrame();
         virtual uint32_t                                                  commitCapabilities() const;
         virtual SCommitSubmission                                         commitAsync(const SCommitOptions& options);
+        virtual std::vector<SPlaneData>                                   getPlanes();
+        virtual std::optional<SPlaneData>                                 getOverlayPlane();
         void                                                              releaseMgpuResources();
 
         int                                                               getConnectorID();
@@ -294,6 +301,12 @@ namespace Aquamarine {
         friend class CDRMBackend;
     };
 
+    struct SDRMPlaneCommitData {
+        Hyprutils::Memory::CSharedPointer<SDRMPlane> plane;
+        Hyprutils::Memory::CSharedPointer<CDRMFB>    fb;
+        uint32_t                                     damage = 0;
+    };
+
     struct SDRMConnectorCommitData {
         Hyprutils::Memory::CSharedPointer<CDRMFB> mainFB, cursorFB;
         COutputState::SInternalState              outputState;
@@ -311,6 +324,7 @@ namespace Aquamarine {
         drmModeModeInfo                           modeInfo;
         std::optional<Hyprutils::Math::Mat3x3>    ctm;
         std::optional<hdr_output_metadata>        hdrMetadata;
+        std::vector<SDRMPlaneCommitData>          planes;
 
         struct {
             uint32_t gammaLut   = 0;
@@ -330,10 +344,11 @@ namespace Aquamarine {
             // can skip re-emitting unchanged values (some displays, notably samsung TVs,
             // renegotiate the avi infoframe whenever connector_state appears in a commit,
             // causing per-frame blanking, see #265).
-            uint64_t maxBpc      = 0;
-            uint64_t colorspace  = 0;
-            uint16_t contentType = 0;
-            uint32_t crtcID      = 0;
+            uint64_t maxBpc       = 0;
+            uint64_t colorspace   = 0;
+            uint64_t broadcastRGB = 0;
+            uint16_t contentType  = 0;
+            uint32_t crtcID       = 0;
 
             // true if the max_bpc property was actually added to the atomic request
             // (i.e. not skipped as an unchanged cached value on a page-flip). only when
@@ -410,12 +425,13 @@ namespace Aquamarine {
 
             // last connector_state values successfully committed to the kernel. used
             // to skip re-emitting unchanged values on page-flips (see #265).
-            uint64_t          maxBpc      = 0;
-            uint64_t          colorspace  = 0;
-            uint16_t          contentType = 0;
-            uint32_t          crtcID      = 0;
-            bool              propsCached = false;
-            eOutputColorRange colorRange  = AQ_OUTPUT_COLOR_RANGE_AUTO;
+            uint64_t          maxBpc       = 0;
+            uint64_t          colorspace   = 0;
+            uint64_t          broadcastRGB = 0;
+            uint16_t          contentType  = 0;
+            uint32_t          crtcID       = 0;
+            bool              propsCached  = false;
+            eOutputColorRange colorRange   = AQ_OUTPUT_COLOR_RANGE_AUTO;
         } atomic;
 
         union UDRMConnectorProps {
@@ -431,6 +447,7 @@ namespace Aquamarine {
                 uint32_t content_type;        // not guaranteed to exist
                 uint32_t max_bpc;             // not guaranteed to exist
                 uint32_t Colorspace;          // not guaranteed to exist
+                uint32_t BroadcastRGB;        // not guaranteed to exist
                 uint32_t hdr_output_metadata; // not guaranteed to exist
                 uint32_t tile;                // not guaranteed to exist
 
@@ -438,9 +455,10 @@ namespace Aquamarine {
 
                 uint32_t crtc_id;
             } values;
-            uint32_t props[14] = {0};
+            uint32_t props[15] = {0};
         };
-        UDRMConnectorProps props;
+        UDRMConnectorProps    props;
+        std::vector<uint32_t> unknownProperties;
 
         union UDRMConnectorColorspace {
             struct {
@@ -451,6 +469,16 @@ namespace Aquamarine {
             uint32_t props[3] = {0};
         };
         UDRMConnectorColorspace colorspace;
+
+        union UDRMConnectorBroadcastRGB {
+            struct {
+                uint32_t Automatic;
+                uint32_t Full;
+                uint32_t Limited;
+            } values;
+            uint32_t props[3] = {0};
+        };
+        UDRMConnectorBroadcastRGB broadcastRGB;
     };
 
     class IDRMImplementation {
@@ -527,6 +555,9 @@ namespace Aquamarine {
         bool     pauseCommitQueue(uint64_t queueKey);
         void     resumeCommitQueue(uint64_t queueKey);
         uint64_t nextAsyncOwnerID();
+
+        //
+        std::vector<SDRMPlaneCommitData>                      getPlaneCommitData(Hyprutils::Memory::CWeakPointer<SDRMConnector> connector, bool onlyUpdated = true);
 
         Hyprutils::Memory::CSharedPointer<CSessionDevice>     gpu;
         Hyprutils::Memory::CSharedPointer<IDRMImplementation> impl;
