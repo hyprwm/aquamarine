@@ -653,7 +653,7 @@ std::vector<SDRMPlaneCommitData> Aquamarine::CDRMBackend::getPlaneCommitData(CWe
     for (const auto& state : connector->output->state->state().planeStates) {
         if (!onlyUpdated || state.updated) {
             const auto& plane = connector->crtc->planes.at(i);
-            if (state.enabled) {
+            if (state.enabled && state.buffer) {
                 SDRMPlaneCommitData planeData = {
                     .plane = plane,
                     .fb    = CDRMFB::create(state.buffer, self, nullptr),
@@ -790,7 +790,7 @@ void Aquamarine::CDRMBackend::restoreAfterVT() {
 
             data.mainFB = drmFB;
         }
-        data.planes = getPlaneCommitData(c);
+        data.planes = getPlaneCommitData(c, false); // restore ALL plane states, not just updated ones
 
         if (c->crtc->pendingCursor)
             data.cursorFB = c->crtc->pendingCursor;
