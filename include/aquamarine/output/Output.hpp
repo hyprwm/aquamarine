@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include <optional>
@@ -75,7 +76,8 @@ namespace Aquamarine {
             AQ_OUTPUT_STATE_MAX_BPC            = (1 << 16),
             AQ_OUTPUT_STATE_PLANE_STATE        = (1 << 17),
         };
-#define AQ_OUTPUT_STATE_COUNT 18
+
+        static constexpr size_t AQ_OUTPUT_STATE_COUNT = 18;
 
         struct SPlaneState {
             bool                                       updated = false;
