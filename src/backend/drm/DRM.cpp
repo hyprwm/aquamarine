@@ -659,9 +659,12 @@ std::vector<SDRMPlaneCommitData> Aquamarine::CDRMBackend::getPlaneCommitData(CWe
                     .fb    = CDRMFB::create(state.buffer, self, nullptr),
                 };
                 if (connector->crtc->primary->props.values.fb_damage_clips) {
-                    const auto&                 MODE  = STATE.mode ? STATE.mode : STATE.customMode;
-                    std::vector<pixman_box32_t> rects = state.damage.copy().intersect(CBox{{}, MODE->pixelSize}).getRects();
-                    drmModeCreatePropertyBlob(connector->backend->gpu->fd, rects.data(), sizeof(pixman_box32_t) * rects.size(), &planeData.damage);
+                    const auto& MODE   = STATE.mode ? STATE.mode : STATE.customMode;
+                    const auto& damage = state.damage.copy().intersect(CBox{{}, MODE->pixelSize});
+                    if (!damage.empty()) {
+                        std::vector<pixman_box32_t> rects = damage.getRects();
+                        drmModeCreatePropertyBlob(connector->backend->gpu->fd, rects.data(), sizeof(pixman_box32_t) * rects.size(), &planeData.damage);
+                    }
                 }
                 data.emplace_back(planeData);
             } else {
@@ -3575,7 +3578,7 @@ std::vector<Aquamarine::IOutput::SPlaneData> Aquamarine::CDRMOutput::getPlanes()
     std::vector<Aquamarine::IOutput::SPlaneData> result(connector->crtc->planes.size());
     uint32_t                                     i = 0;
     for (const auto& p : connector->crtc->planes) {
-        result.push_back(Aquamarine::IOutput::SPlaneData{
+        result.emplace_back(Aquamarine::IOutput::SPlaneData{
             .renderFormats = p->formats,
             .type          = AQ_PLANE_GENERIC,
             .id            = p->id,
