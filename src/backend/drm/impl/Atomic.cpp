@@ -269,8 +269,16 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
                 add(connector->id, connector->props.values.Colorspace, newColorspace);
         }
 
-        if (connector->props.values.BroadcastRGB && connector->broadcastRGB.values.Full)
-            add(connector->id, connector->props.values.BroadcastRGB, connector->broadcastRGB.values.Full);
+        if (connector->props.values.BroadcastRGB) {
+            std::optional<uint32_t> rangeVal;
+            switch (STATE.colorRange) {
+                case AQ_OUTPUT_COLOR_RANGE_FULL: rangeVal = connector->broadcastRGB.values.Full; break;
+                case AQ_OUTPUT_COLOR_RANGE_LIMITED: rangeVal = connector->broadcastRGB.values.Limited; break;
+                case AQ_OUTPUT_COLOR_RANGE_AUTO: rangeVal = connector->broadcastRGB.values.Automatic; break;
+            }
+            if (rangeVal)
+                add(connector->id, connector->props.values.BroadcastRGB, *rangeVal);
+        }
 
         if (connector->props.values.hdr_output_metadata && data.atomic.hdrd)
             add(connector->id, connector->props.values.hdr_output_metadata, data.atomic.hdrBlob);
