@@ -966,6 +966,8 @@ bool Aquamarine::CDRMBackend::initResources() {
         planes.emplace_back(aqPlane);
     }
 
+    success = true;
+
     return success;
 }
 
