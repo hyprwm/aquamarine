@@ -198,11 +198,12 @@ namespace Aquamarine {
         } legacy;
 
         struct {
-            bool     ownModeID = false;
-            uint32_t modeID    = 0;
-            uint32_t gammaLut  = 0;
-            uint32_t ctm       = 0;
-            uint32_t hdr       = 0;
+            bool     ownModeID  = false;
+            uint32_t modeID     = 0;
+            uint32_t gammaLut   = 0;
+            uint32_t degammaLut = 0;
+            uint32_t ctm        = 0;
+            uint32_t hdr        = 0;
             // true once a real commit has made the kernel CTM match our state.
             bool ctmStateKnown = false;
         } atomic;
