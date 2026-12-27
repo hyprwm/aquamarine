@@ -540,6 +540,7 @@ namespace Aquamarine {
 
         bool                                                          rendererRequired = true;
         eBackendGPUDriver                                             driver           = AQ_BACKEND_GPU_DRIVER_UNKNOWN;
+        // only queried on secondary GPUs; the primary always stays true
         bool                                                          m_hasRenderNode  = true;
 
         Hyprutils::Memory::CWeakPointer<CBackend>                     backend;
