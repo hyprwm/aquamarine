@@ -1213,6 +1213,7 @@ bool Aquamarine::CDRMBackend::registerGPU(SP<CSessionDevice> gpu_, SP<CDRMBacken
     // on split-node platforms (e.g. Asahi) Session resolves a renderD from another device for it.
     if (primary) {
         drmDevicePtr drmDev = nullptr;
+        CScopeGuard  drmDevGuard([&drmDev] { drmFreeDevice(&drmDev); });
 
         int          renderNodeError = drmGetDevice2(gpu->fd, 0, &drmDev);
 
@@ -1222,8 +1223,6 @@ bool Aquamarine::CDRMBackend::registerGPU(SP<CSessionDevice> gpu_, SP<CDRMBacken
             m_hasRenderNode = (drmDev->available_nodes & (1 << DRM_NODE_RENDER)) != 0;
             backend->log(AQ_LOG_DEBUG, std::format("drm: {} has render node: {}", gpuName, m_hasRenderNode));
         }
-
-        drmFreeDevice(&drmDev);
     }
 
     auto drmVerName = drmVer && drmVer->name ? drmVer->name : "unknown";
