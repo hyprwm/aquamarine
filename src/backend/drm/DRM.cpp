@@ -3550,8 +3550,11 @@ SP<CDRMFB> Aquamarine::CDRMFB::create(SP<IBuffer> buffer_, Hyprutils::Memory::CW
         *isNew = true;
 
     if (auto at = buffer_->attachments.get<CDRMBufferAttachment>()) {
-        fb = at->fb;
-        TRACE(backend_->log(AQ_LOG_TRACE, std::format("drm: CDRMFB: buffer has drmfb attachment with fb {:x}", (uintptr_t)fb.get())));
+        if (at->fb && at->fb->backend.get() == backend_.get()) {
+            fb = at->fb;
+            TRACE(backend_->log(AQ_LOG_TRACE, std::format("drm: CDRMFB: buffer has drmfb attachment with fb {:x}", (uintptr_t)fb.get())));
+        } else
+            TRACE(backend_->log(AQ_LOG_TRACE, "drm: CDRMFB: buffer has drmfb attachment from another backend, not reusing"));
     }
 
     if (fb) {
