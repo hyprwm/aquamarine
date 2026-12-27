@@ -1209,18 +1209,22 @@ bool Aquamarine::CDRMBackend::registerGPU(SP<CSessionDevice> gpu_, SP<CDRMBacken
 
     gpuName = drmName ? drmName : "unknown";
 
-    drmDevicePtr drmDev = nullptr;
+    // Only secondaries fall back to CPU copy without a render node. The primary keeps its renderer:
+    // on split-node platforms (e.g. Asahi) Session resolves a renderD from another device for it.
+    if (primary) {
+        drmDevicePtr drmDev = nullptr;
 
-    int          renderNodeError = drmGetDevice2(gpu->fd, 0, &drmDev);
+        int          renderNodeError = drmGetDevice2(gpu->fd, 0, &drmDev);
 
-    if (renderNodeError != 0)
-        backend->log(AQ_LOG_ERROR, std::format("drm: drmGetDevice2 failed for {}: {}", gpuName, strerror(-renderNodeError)));
-    else {
-        m_hasRenderNode = (drmDev->available_nodes & (1 << DRM_NODE_RENDER)) != 0;
-        backend->log(AQ_LOG_DEBUG, std::format("drm: {} has render node: {}", gpuName, m_hasRenderNode));
+        if (renderNodeError != 0)
+            backend->log(AQ_LOG_ERROR, std::format("drm: drmGetDevice2 failed for {}: {}", gpuName, strerror(-renderNodeError)));
+        else {
+            m_hasRenderNode = (drmDev->available_nodes & (1 << DRM_NODE_RENDER)) != 0;
+            backend->log(AQ_LOG_DEBUG, std::format("drm: {} has render node: {}", gpuName, m_hasRenderNode));
+        }
+
+        drmFreeDevice(&drmDev);
     }
-
-    drmFreeDevice(&drmDev);
 
     auto drmVerName = drmVer && drmVer->name ? drmVer->name : "unknown";
     driver          = driverFromName(drmVerName);
