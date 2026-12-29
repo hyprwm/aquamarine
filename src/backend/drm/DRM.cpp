@@ -1787,6 +1787,9 @@ bool Aquamarine::SDRMPlane::init(drmModePlane* plane) {
     if (props.values.color_range)
         getDRMPlaneColorRange(backend->gpu->fd, props.values.color_range, &colorRange);
 
+    if (props.values.color_encoding)
+        getDRMPlaneColorEncoding(backend->gpu->fd, props.values.color_encoding, &colorEncoding);
+
     if (!getDRMProp(backend->gpu->fd, id, props.values.type, &type))
         return false;
 

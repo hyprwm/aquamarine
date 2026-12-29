@@ -255,6 +255,18 @@ void Aquamarine::COutputState::setColorRange(eOutputColorRange range) {
     internalState.colorRange = range;
 }
 
+void Aquamarine::COutputState::setColorEncoding(eOutputColorEncoding encoding) {
+    internalState.colorEncoding = encoding;
+}
+
+void Aquamarine::COutputState::setBufferSrcBox(const Hyprutils::Math::CBox& box) {
+    internalState.bufferSrcBox = box;
+}
+
+void Aquamarine::COutputState::setBufferDstBox(const Hyprutils::Math::CBox& box) {
+    internalState.bufferDstBox = box;
+}
+
 void Aquamarine::COutputState::setMaxBpc(uint8_t maxBpc) {
     internalState.maxBpc = maxBpc;
     markCommitted(AQ_OUTPUT_STATE_MAX_BPC);

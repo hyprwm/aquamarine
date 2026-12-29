@@ -1,5 +1,6 @@
 #include <aquamarine/backend/drm/Atomic.hpp>
 #include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <drm_mode.h>
@@ -87,7 +88,7 @@ bool Aquamarine::CDRMAtomicRequest::restateConnectors(SP<SDRMConnector> self) {
             // head we are restating rather than ours.
             const auto saved = conn;
             conn             = c;
-            planeProps(c->crtc->primary, FRONT, c->crtc->id, {}, c->atomic.colorRange);
+            planeProps(c->crtc->primary, FRONT, c->crtc->id, {}, c->atomic.colorRange, c->atomic.colorEncoding, c->atomic.bufferSrcBox, c->atomic.bufferDstBox);
             conn = saved;
         }
 
@@ -133,7 +134,8 @@ CDRMAtomicRequest::SAsyncResult Aquamarine::CDRMAtomicRequest::submitAsync(int d
 }
 
 void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Memory::CSharedPointer<CDRMFB> fb, uint32_t crtc,
-                                               Hyprutils::Math::Vector2D pos, eOutputColorRange colorRange) {
+                                               Hyprutils::Math::Vector2D pos, eOutputColorRange colorRange, eOutputColorEncoding colorEncoding,
+                                               const Hyprutils::Math::CBox& srcBox, const Hyprutils::Math::CBox& dstBox) {
 
     if (failed)
         return;
@@ -161,12 +163,27 @@ void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer
                                    plane->props.values.fb_id, plane->props.values.crtc_id)));
 
     // src_ are 16.16 fixed point (lol)
-    add(plane->id, plane->props.values.src_x, 0);
-    add(plane->id, plane->props.values.src_y, 0);
-    add(plane->id, plane->props.values.src_w, sc<uint64_t>(BUFFER->size.x) << 16U);
-    add(plane->id, plane->props.values.src_h, sc<uint64_t>(BUFFER->size.y) << 16U);
-    add(plane->id, plane->props.values.crtc_w, sc<uint32_t>(BUFFER->size.x));
-    add(plane->id, plane->props.values.crtc_h, sc<uint32_t>(BUFFER->size.y));
+    if (!srcBox.empty()) {
+        add(plane->id, plane->props.values.src_x, sc<uint64_t>(std::max<int64_t>(0, std::llround(srcBox.x * 65536.0))));
+        add(plane->id, plane->props.values.src_y, sc<uint64_t>(std::max<int64_t>(0, std::llround(srcBox.y * 65536.0))));
+        add(plane->id, plane->props.values.src_w, sc<uint64_t>(std::max<int64_t>(0, std::llround(srcBox.w * 65536.0))));
+        add(plane->id, plane->props.values.src_h, sc<uint64_t>(std::max<int64_t>(0, std::llround(srcBox.h * 65536.0))));
+    } else {
+        add(plane->id, plane->props.values.src_x, 0);
+        add(plane->id, plane->props.values.src_y, 0);
+        add(plane->id, plane->props.values.src_w, sc<uint64_t>(BUFFER->size.x) << 16U);
+        add(plane->id, plane->props.values.src_h, sc<uint64_t>(BUFFER->size.y) << 16U);
+    }
+
+    Vector2D crtcPos = pos;
+    if (!dstBox.empty()) {
+        crtcPos = {sc<double>(std::llround(dstBox.x)), sc<double>(std::llround(dstBox.y))};
+        add(plane->id, plane->props.values.crtc_w, sc<uint32_t>(std::max<int64_t>(0, std::llround(dstBox.w))));
+        add(plane->id, plane->props.values.crtc_h, sc<uint32_t>(std::max<int64_t>(0, std::llround(dstBox.h))));
+    } else {
+        add(plane->id, plane->props.values.crtc_w, sc<uint32_t>(BUFFER->size.x));
+        add(plane->id, plane->props.values.crtc_h, sc<uint32_t>(BUFFER->size.y));
+    }
     add(plane->id, plane->props.values.fb_id, fb->id);
     add(plane->id, plane->props.values.crtc_id, crtc);
 
@@ -185,7 +202,19 @@ void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer
             add(plane->id, plane->props.values.color_range, *rangeVal);
     }
 
-    planePropsPos(plane, pos);
+    if (plane->props.values.color_encoding) {
+        std::optional<uint32_t> encodingVal;
+        switch (colorEncoding) {
+            case AQ_OUTPUT_COLOR_ENCODING_BT601: encodingVal = plane->colorEncoding.BT601_YCbCr; break;
+            case AQ_OUTPUT_COLOR_ENCODING_BT709: encodingVal = plane->colorEncoding.BT709_YCbCr; break;
+            case AQ_OUTPUT_COLOR_ENCODING_BT2020: encodingVal = plane->colorEncoding.BT2020_YCbCr; break;
+            case AQ_OUTPUT_COLOR_ENCODING_AUTO: break;
+        }
+        if (encodingVal)
+            add(plane->id, plane->props.values.color_encoding, *encodingVal);
+    }
+
+    planePropsPos(plane, crtcPos);
 }
 
 void Aquamarine::CDRMAtomicRequest::planePropsPos(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Math::Vector2D pos) {
@@ -308,7 +337,7 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
         if (connector->crtc->props.values.vrr_enabled)
             add(connector->crtc->id, connector->crtc->props.values.vrr_enabled, (uint64_t)STATE.adaptiveSync);
 
-        planeProps(connector->crtc->primary, data.mainFB, connector->crtc->id, {}, STATE.colorRange);
+        planeProps(connector->crtc->primary, data.mainFB, connector->crtc->id, {}, STATE.colorRange, STATE.colorEncoding, STATE.bufferSrcBox, STATE.bufferDstBox);
 
         if (connector->output->supportsExplicit && (data.committed & COutputState::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) && STATE.explicitInFence >= 0)
             add(connector->crtc->primary->id, connector->crtc->primary->props.values.in_fence_fd, STATE.explicitInFence);
@@ -463,7 +492,10 @@ void Aquamarine::CDRMAtomicRequest::apply(SDRMConnectorCommitData& data) {
     conn->atomic.contentType = data.atomic.contentType;
     conn->atomic.crtcID      = data.atomic.crtcID;
     conn->atomic.propsCached = true;
-    conn->atomic.colorRange  = data.outputState.colorRange;
+    conn->atomic.colorRange    = data.outputState.colorRange;
+    conn->atomic.colorEncoding = data.outputState.colorEncoding;
+    conn->atomic.bufferSrcBox  = data.outputState.bufferSrcBox;
+    conn->atomic.bufferDstBox  = data.outputState.bufferDstBox;
     conn->atomic.vrrEnabled  = data.enabled && data.mainFB && data.outputState.adaptiveSync;
     if (conn->output)
         conn->output->vrrActive = conn->atomic.vrrEnabled;
@@ -602,7 +634,7 @@ bool Aquamarine::CDRMAtomicImpl::prepareConnector(Hyprutils::Memory::CSharedPoin
     }
 
     if ((data.committed & COutputState::AQ_OUTPUT_STATE_DAMAGE) && connector->crtc->primary->props.values.fb_damage_clips && MODE) {
-        if (data.damage.empty())
+        if (data.damage.empty() || !data.outputState.bufferSrcBox.empty() || !data.outputState.bufferDstBox.empty())
             data.atomic.fbDamage = 0;
         else {
             TRACE(connector->backend->backend->log(AQ_LOG_TRACE, std::format("atomic drm: clipping damage to pixel size {}", MODE->pixelSize)));

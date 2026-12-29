@@ -43,7 +43,8 @@ namespace Aquamarine {
         bool         addRaw(uint32_t id, uint32_t prop, uint64_t val) noexcept;
         SAsyncResult submitAsync(int drmFD, uint32_t flags, uint64_t commitID) noexcept;
         void         planeProps(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Memory::CSharedPointer<CDRMFB> fb, uint32_t crtc, Hyprutils::Math::Vector2D pos,
-                                eOutputColorRange colorRange = AQ_OUTPUT_COLOR_RANGE_AUTO);
+                                eOutputColorRange colorRange = AQ_OUTPUT_COLOR_RANGE_AUTO, eOutputColorEncoding colorEncoding = AQ_OUTPUT_COLOR_ENCODING_AUTO,
+                                const Hyprutils::Math::CBox& srcBox = {}, const Hyprutils::Math::CBox& dstBox = {});
         void         planePropsPos(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Math::Vector2D pos);
 
         void         rollback(SDRMConnectorCommitData& data);

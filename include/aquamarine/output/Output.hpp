@@ -7,6 +7,7 @@
 #include <hyprutils/signal/Signal.hpp>
 #include <hyprutils/memory/SharedPtr.hpp>
 #include <hyprutils/math/Region.hpp>
+#include <hyprutils/math/Box.hpp>
 #include <hyprutils/math/Mat3x3.hpp>
 #include <hyprutils/os/FileDescriptor.hpp>
 #include <drm_fourcc.h>
@@ -48,6 +49,13 @@ namespace Aquamarine {
         AQ_OUTPUT_COLOR_RANGE_AUTO = 0, // leave the driver default
         AQ_OUTPUT_COLOR_RANGE_FULL,     // force full range
         AQ_OUTPUT_COLOR_RANGE_LIMITED,  // force limited (16-235) range
+    };
+
+    enum eOutputColorEncoding : uint32_t {
+        AQ_OUTPUT_COLOR_ENCODING_AUTO = 0, // leave the driver default
+        AQ_OUTPUT_COLOR_ENCODING_BT601,    // ITU-R BT.601 YCbCr
+        AQ_OUTPUT_COLOR_ENCODING_BT709,    // ITU-R BT.709 YCbCr
+        AQ_OUTPUT_COLOR_ENCODING_BT2020,   // ITU-R BT.2020 YCbCr
     };
 
     class IOutput;
@@ -94,6 +102,9 @@ namespace Aquamarine {
             hdr_output_metadata                            hdrMetadata    = {};
             uint16_t                                       contentType    = DRM_MODE_CONTENT_TYPE_GRAPHICS;
             eOutputColorRange                              colorRange     = AQ_OUTPUT_COLOR_RANGE_AUTO;
+            eOutputColorEncoding                           colorEncoding  = AQ_OUTPUT_COLOR_ENCODING_AUTO;
+            Hyprutils::Math::CBox                          bufferSrcBox   = {}; // empty => full buffer (0, 0, w, h)
+            Hyprutils::Math::CBox                          bufferDstBox   = {}; // empty => unscaled at (0, 0, w, h)
             uint8_t                                        maxBpc         = 0; // max link bits per component. 0 = unset (use the highest the connector allows)
         };
 
@@ -143,6 +154,9 @@ namespace Aquamarine {
         void                  setHDRMetadata(const hdr_output_metadata& metadata);
         void                  setContentType(const uint16_t drmContentType);
         void                  setColorRange(eOutputColorRange range);
+        void                  setColorEncoding(eOutputColorEncoding encoding);
+        void                  setBufferSrcBox(const Hyprutils::Math::CBox& box);
+        void                  setBufferDstBox(const Hyprutils::Math::CBox& box);
         void                  setMaxBpc(uint8_t maxBpc);
 
       private:

@@ -152,9 +152,10 @@ namespace Aquamarine {
                 uint32_t hotspot_x;
                 uint32_t hotspot_y;
                 uint32_t in_fence_fd;
+                uint32_t color_encoding;
                 uint32_t color_range;
             } values;
-            uint32_t props[19] = {0};
+            uint32_t props[20] = {0};
         };
         UDRMPlaneProps props;
 
@@ -167,6 +168,14 @@ namespace Aquamarine {
             uint32_t props[2] = {0};
         };
         UDRMPlaneColorRange colorRange;
+
+        // only valid when color_encoding != 0
+        struct SDRMPlaneColorEncoding {
+            std::optional<uint32_t> BT601_YCbCr;
+            std::optional<uint32_t> BT709_YCbCr;
+            std::optional<uint32_t> BT2020_YCbCr;
+        };
+        SDRMPlaneColorEncoding colorEncoding;
     };
 
     struct SDRMCRTC {
@@ -415,8 +424,11 @@ namespace Aquamarine {
             uint64_t          colorspace  = 0;
             uint16_t          contentType = 0;
             uint32_t          crtcID      = 0;
-            bool              propsCached = false;
-            eOutputColorRange colorRange  = AQ_OUTPUT_COLOR_RANGE_AUTO;
+            bool                  propsCached   = false;
+            eOutputColorRange     colorRange    = AQ_OUTPUT_COLOR_RANGE_AUTO;
+            eOutputColorEncoding  colorEncoding = AQ_OUTPUT_COLOR_ENCODING_AUTO;
+            Hyprutils::Math::CBox bufferSrcBox  = {};
+            Hyprutils::Math::CBox bufferDstBox  = {};
         } atomic;
 
         union UDRMConnectorProps {

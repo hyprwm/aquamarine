@@ -57,6 +57,7 @@ static const struct prop_info crtc_info[] = {
 
 static const struct prop_info plane_info[] = {
 #define INDEX(name) (offsetof(SDRMPlane::UDRMPlaneProps, values.name) / sizeof(uint32_t))
+    {.name = "COLOR_ENCODING", .index = INDEX(color_encoding)},
     {.name = "COLOR_RANGE", .index = INDEX(color_range)},
     {.name = "CRTC_H", .index = INDEX(crtc_h)},
     {.name = "CRTC_ID", .index = INDEX(crtc_id)},
@@ -150,6 +151,24 @@ namespace Aquamarine {
 
     bool getDRMPlaneColorRange(int fd, uint32_t id, SDRMPlane::UDRMPlaneColorRange* out) {
         return scanPropertyEnum(fd, id, out->props, colorrange_info, sizeof(colorrange_info) / sizeof(colorrange_info[0]));
+    }
+
+    bool getDRMPlaneColorEncoding(int fd, uint32_t id, SDRMPlane::SDRMPlaneColorEncoding* out) {
+        drmModePropertyRes* prop = drmModeGetProperty(fd, id);
+        if (!prop)
+            return false;
+
+        for (int i = 0; i < prop->count_enums; ++i) {
+            if (strcmp(prop->enums[i].name, "ITU-R BT.601 YCbCr") == 0)
+                out->BT601_YCbCr = prop->enums[i].value;
+            else if (strcmp(prop->enums[i].name, "ITU-R BT.709 YCbCr") == 0)
+                out->BT709_YCbCr = prop->enums[i].value;
+            else if (strcmp(prop->enums[i].name, "ITU-R BT.2020 YCbCr") == 0)
+                out->BT2020_YCbCr = prop->enums[i].value;
+        }
+
+        drmModeFreeProperty(prop);
+        return true;
     }
 
     bool getDRMProp(int fd, uint32_t obj, uint32_t prop, uint64_t* ret) {
