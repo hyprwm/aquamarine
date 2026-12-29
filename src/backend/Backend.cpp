@@ -4,6 +4,7 @@
 #include <aquamarine/backend/DRM.hpp>
 #include <aquamarine/backend/Null.hpp>
 #include <aquamarine/allocator/GBM.hpp>
+#include <aquamarine/allocator/SHM.hpp>
 #include <hyprutils/os/FileDescriptor.hpp>
 #include <algorithm>
 #include <ranges>
@@ -181,6 +182,14 @@ bool Aquamarine::CBackend::start() {
             primaryAllocator = CGBMAllocator::create(fd, self);
             break;
         }
+    }
+
+    if (!primaryAllocator) {
+        const bool headlessOnly = !implementations.empty() && std::ranges::all_of(implementations, [](const auto& impl) {
+            return impl->type() == AQ_BACKEND_HEADLESS || impl->type() == AQ_BACKEND_NULL;
+        }) && std::ranges::any_of(implementations, [](const auto& impl) { return impl->type() == AQ_BACKEND_HEADLESS; });
+        if (headlessOnly)
+            primaryAllocator = CSHMAllocator::create(self);
     }
 
     if (!primaryAllocator && (implementations.empty() || implementations.at(0)->type() != AQ_BACKEND_NULL)) {

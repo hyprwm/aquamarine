@@ -56,8 +56,10 @@ bool Aquamarine::CSwapchain::reconfigure(const SSwapchainOptions& options_) {
         return false;
     }
 
-    if (options.format == DRM_FORMAT_INVALID)
-        options.format = buffers.at(0)->dmabuf().format;
+    if (options.format == DRM_FORMAT_INVALID) {
+        const auto& buffer = buffers.at(0);
+        options.format     = buffer->type() == BUFFER_TYPE_SHM ? buffer->shm().format : buffer->dmabuf().format;
+    }
 
     allocator->getBackend()->log(AQ_LOG_DEBUG,
                                  std::format("Swapchain: Reconfigured a swapchain to {} {} of length {}", options.size, fourccToName(options.format), options.length));
@@ -88,9 +90,15 @@ bool Aquamarine::CSwapchain::fullReconfigure(const SSwapchainOptions& options_) 
             allocator->getBackend()->log(AQ_LOG_ERROR, "Swapchain: Failed acquiring a buffer");
             return false;
         }
-        allocator->getBackend()->log(AQ_LOG_TRACE,
-                                     std::format("Swapchain: Acquired a buffer with format {} and modifier 0x{:x} : {}", fourccToName(buf->dmabuf().format), buf->dmabuf().modifier,
-                                                 drmModifierToName(buf->dmabuf().modifier)));
+        if (buf->type() == BUFFER_TYPE_SHM) {
+            const auto attrs = buf->shm();
+            allocator->getBackend()->log(AQ_LOG_TRACE, std::format("Swapchain: Acquired SHM buffer with format {}, stride {}, size {}", fourccToName(attrs.format), attrs.stride, attrs.size));
+        } else {
+            const auto attrs = buf->dmabuf();
+            allocator->getBackend()->log(AQ_LOG_TRACE,
+                                         std::format("Swapchain: Acquired a buffer with format {} and modifier 0x{:x} : {}", fourccToName(attrs.format), attrs.modifier,
+                                                     drmModifierToName(attrs.modifier)));
+        }
         bfs.emplace_back(buf);
     }
 
