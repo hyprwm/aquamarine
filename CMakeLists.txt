@@ -171,6 +171,14 @@ add_test(
   COMMAND commitThread "commitThread")
 add_dependencies(tests commitThread)
 
+add_executable(shmHeadless "tests/SHMHeadless.cpp")
+target_link_libraries(shmHeadless PRIVATE PkgConfig::deps aquamarine)
+add_test(
+  NAME "shmHeadless"
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests
+  COMMAND shmHeadless)
+add_dependencies(tests shmHeadless)
+
 # Installation
 install(TARGETS aquamarine)
 install(DIRECTORY "include/aquamarine" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
