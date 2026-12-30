@@ -516,6 +516,8 @@ namespace Aquamarine {
         void     scanLeases();
         void     restoreAfterVT();
         void     recheckOutputs(bool checkEDID = false);
+        bool     needsCRTCReassignment(const Hyprutils::Memory::CSharedPointer<SDRMConnector>& conn) const;
+        void     releaseInvalidCRTC(const Hyprutils::Memory::CSharedPointer<SDRMConnector>& conn);
         void     connectDeferredOutputs();
         void     recheckCRTCs();
         void     markRedundantTiles();

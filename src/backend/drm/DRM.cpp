@@ -1306,6 +1306,41 @@ void Aquamarine::CDRMBackend::markRedundantTiles() {
     }
 }
 
+bool Aquamarine::CDRMBackend::needsCRTCReassignment(const SP<SDRMConnector>& conn) const {
+    if (conn->status != DRM_MODE_CONNECTED || !conn->crtc || !conn->possibleCrtcs || conn->tilingRedundant)
+        return false;
+
+    if (conn->output && (!conn->output->enabledState || conn->output->lease))
+        return false;
+
+    // Each bit in possibleCrtcs corresponds to a position in crtcs, not a CRTC ID.
+    const auto SLOT = std::ranges::find(crtcs, conn->crtc);
+    return SLOT != crtcs.end() && !(conn->possibleCrtcs & (1U << (SLOT - crtcs.begin())));
+}
+
+void Aquamarine::CDRMBackend::releaseInvalidCRTC(const SP<SDRMConnector>& conn) {
+    if (!sessionActive())
+        return;
+
+    if (conn->output) {
+        // A normal output commit could call recheckCRTCs() before we finish scanning the other connectors.
+        cancelAsyncOutput(conn->output.get(), true);
+        conn->invalidateFrame();
+        if (!conn->disableKMS()) {
+            backend->log(AQ_LOG_ERROR, std::format("drm: Failed to release invalid CRTC {} for {}", conn->crtc->id, conn->szName));
+            return;
+        }
+
+        // Rebuild the output without waiting for a physical replug.
+        conn->output->enabledState = false;
+        conn->disconnect();
+        conn->status = DRM_MODE_CONNECTED;
+    } else if (kmsHoldsCRTC(gpu->fd, conn) && !conn->disableKMS())
+        return;
+
+    conn->setCRTC(nullptr);
+}
+
 void Aquamarine::CDRMBackend::recheckOutputs(bool checkEDID) {
     scanConnectors();
     markRedundantTiles();
@@ -1338,6 +1373,11 @@ void Aquamarine::CDRMBackend::recheckOutputs(bool checkEDID) {
             backend->log(AQ_LOG_DEBUG, std::format("drm: Disconnecting tiling-redundant connector {}", conn->szName));
             conn->disconnect();
         }
+
+        // A USB-C dock can swap the CRTCs two monitors need without reporting an unplug.
+        // Release both old assignments before recheckCRTCs() allocates either one.
+        if (needsCRTCReassignment(conn))
+            releaseInvalidCRTC(conn);
     }
 
     recheckCRTCs();
