@@ -3067,7 +3067,7 @@ bool Aquamarine::CDRMOutput::commitState(bool onlyTest) {
 
     data.blocking  = BLOCKING || formatMismatch;
     data.modeset   = NEEDS_RECONFIG || lastCommitNoBuffer || formatMismatch;
-    data.flags     = data.modeset ? flags & ~DRM_MODE_PAGE_FLIP_ASYNC : flags;
+    data.flags     = data.modeset || (COMMITTED & COutputState::AQ_OUTPUT_STATE_PLANE_STATE) ? flags & ~DRM_MODE_PAGE_FLIP_ASYNC : flags;
     data.test      = onlyTest;
     data.enabled   = STATE.enabled;
     data.committed = COMMITTED;
