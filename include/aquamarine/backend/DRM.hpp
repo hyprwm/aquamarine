@@ -118,9 +118,10 @@ namespace Aquamarine {
         bool                                         init(drmModePlane* plane);
         void                                         initSizeHints();
 
-        uint64_t                                     type      = 0;
-        uint32_t                                     id        = 0;
-        uint32_t                                     initialID = 0;
+        uint64_t                                     type          = 0;
+        uint32_t                                     id            = 0;
+        uint32_t                                     initialID     = 0;
+        uint32_t                                     possibleCrtcs = 0, initialCrtcID = 0;
 
         Hyprutils::Memory::CSharedPointer<CDRMFB>    front /* currently displaying */, back /* submitted */, last /* keep just in case */;
         Hyprutils::Memory::CWeakPointer<CDRMBackend> backend;
@@ -241,7 +242,7 @@ namespace Aquamarine {
         virtual bool                                                      test();
         virtual Hyprutils::Memory::CSharedPointer<IBackendImplementation> getBackend();
         virtual bool                                                      setCursor(Hyprutils::Memory::CSharedPointer<IBuffer> buffer, const Hyprutils::Math::Vector2D& hotspot);
-        virtual void                                                      moveCursor(const Hyprutils::Math::Vector2D& coord, bool skipSchedule = false);
+        virtual bool                                                      moveCursor(const Hyprutils::Math::Vector2D& coord, bool skipSchedule = false);
         virtual void                                                      scheduleFrame(const scheduleFrameReason reason = AQ_SCHEDULE_UNKNOWN);
         virtual void                                                      setCursorVisible(bool visible);
         virtual bool                                                      hasCursorPlane() const;
@@ -271,6 +272,7 @@ namespace Aquamarine {
         CDRMOutput(const std::string& name_, Hyprutils::Memory::CWeakPointer<CDRMBackend> backend_, Hyprutils::Memory::CSharedPointer<SDRMConnector> connector_);
 
         bool commitState(bool onlyTest = false);
+        bool testCursor(Hyprutils::Memory::CSharedPointer<CDRMFB> buffer, const Hyprutils::Math::Vector2D& hotspot);
         bool prepareAsyncCommitData(const COutputState::CSnapshot& snapshot, SDRMConnectorCommitData& data, Hyprutils::OS::CFileDescriptor& mgpuFence, bool& mgpuAcquired,
                                     bool& requiresSync);
 

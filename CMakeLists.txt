@@ -171,6 +171,12 @@ add_test(
   COMMAND commitThread "commitThread")
 add_dependencies(tests commitThread)
 
+add_executable(cursorPlanes "tests/CursorPlanes.cpp")
+target_include_directories(cursorPlanes PRIVATE "./src/backend/drm")
+target_link_libraries(cursorPlanes PRIVATE PkgConfig::deps aquamarine)
+add_test(NAME "cursorPlanes" COMMAND cursorPlanes)
+add_dependencies(tests cursorPlanes)
+
 # Installation
 install(TARGETS aquamarine)
 install(DIRECTORY "include/aquamarine" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

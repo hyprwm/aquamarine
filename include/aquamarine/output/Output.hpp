@@ -249,30 +249,31 @@ namespace Aquamarine {
         virtual std::vector<SDRMFormat>                                   getRenderFormats() = 0;
         virtual Hyprutils::Memory::CSharedPointer<SOutputMode>            preferredMode();
         virtual bool                                                      setCursor(Hyprutils::Memory::CSharedPointer<IBuffer> buffer, const Hyprutils::Math::Vector2D& hotspot);
-        virtual void                                                      moveCursor(const Hyprutils::Math::Vector2D& coord, bool skipSchedule = false); // includes the hotspot
-        virtual void                                                      setCursorVisible(bool visible); // moving the cursor will make it visible again without this util
-        virtual bool                                                      hasCursorPlane() const;
-        virtual Hyprutils::Math::Vector2D                                 cursorPlaneSize(); // -1, -1 means no set size, 0, 0 means error
-        virtual const SCursorPlaneSizeHints&                              cursorPlaneSizeHints() const;
-        virtual std::optional<std::chrono::steady_clock::time_point>      nextVBlank() const;
-        virtual void                                                      scheduleFrame(const scheduleFrameReason reason = AQ_SCHEDULE_UNKNOWN);
-        virtual size_t                                                    getGammaSize();
-        virtual size_t                                                    getDeGammaSize();
-        virtual bool                                                      destroy(); // not all backends allow this!!!
-        virtual bool                                                      pendingPageFlip()  = 0;
-        virtual bool                                                      pendingIdleFrame() = 0;
-        virtual uint32_t                                                  commitCapabilities() const;
-        virtual SCommitSubmission                                         commitAsync(const SCommitOptions& options);
+        // False means the hardware cursor cannot use this position; the caller must hide it and render a software cursor.
+        virtual bool                                                 moveCursor(const Hyprutils::Math::Vector2D& coord, bool skipSchedule = false); // includes the hotspot
+        virtual void                                                 setCursorVisible(bool visible); // moving the cursor will make it visible again without this util
+        virtual bool                                                 hasCursorPlane() const;
+        virtual Hyprutils::Math::Vector2D                            cursorPlaneSize(); // -1, -1 means no set size, 0, 0 means error
+        virtual const SCursorPlaneSizeHints&                         cursorPlaneSizeHints() const;
+        virtual std::optional<std::chrono::steady_clock::time_point> nextVBlank() const;
+        virtual void                                                 scheduleFrame(const scheduleFrameReason reason = AQ_SCHEDULE_UNKNOWN);
+        virtual size_t                                               getGammaSize();
+        virtual size_t                                               getDeGammaSize();
+        virtual bool                                                 destroy(); // not all backends allow this!!!
+        virtual bool                                                 pendingPageFlip()  = 0;
+        virtual bool                                                 pendingIdleFrame() = 0;
+        virtual uint32_t                                             commitCapabilities() const;
+        virtual SCommitSubmission                                    commitAsync(const SCommitOptions& options);
 
-        std::string                                                       name, description, make, model, serial;
-        SParsedEDID                                                       parsedEDID;
-        Hyprutils::Math::Vector2D                                         physicalSize;
-        bool                                                              enabled    = false;
-        bool                                                              nonDesktop = false;
-        eSubpixelMode                                                     subpixel   = AQ_SUBPIXEL_NONE;
-        bool                                                              vrrCapable = false, vrrActive = false;
-        bool                                                              needsFrame       = false;
-        bool                                                              supportsExplicit = false;
+        std::string                                                  name, description, make, model, serial;
+        SParsedEDID                                                  parsedEDID;
+        Hyprutils::Math::Vector2D                                    physicalSize;
+        bool                                                         enabled    = false;
+        bool                                                         nonDesktop = false;
+        eSubpixelMode                                                subpixel   = AQ_SUBPIXEL_NONE;
+        bool                                                         vrrCapable = false, vrrActive = false;
+        bool                                                         needsFrame       = false;
+        bool                                                         supportsExplicit = false;
 
         //
         std::vector<Hyprutils::Memory::CSharedPointer<SOutputMode>> modes;

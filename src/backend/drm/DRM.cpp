@@ -40,6 +40,7 @@ extern "C" {
 #include "Renderer.hpp"
 #include "OutputTiming.hpp"
 #include "AsyncCommit.hpp"
+#include "Cursor.hpp"
 
 #include <hyprutils/utils/ScopeGuard.hpp>
 using Hyprutils::Utils::CScopeGuard;
@@ -922,6 +923,18 @@ bool Aquamarine::CDRMBackend::initResources() {
         planes.emplace_back(aqPlane);
     }
 
+    std::vector<SP<SDRMPlane>> assigned;
+    for (size_t i = 0; i < crtcs.size(); ++i) {
+        const auto& crtc = crtcs[i];
+        if (!crtc->primary)
+            continue;
+        crtc->cursor = selectCursorPlane(planes, assigned, crtc->id, i, atomic);
+        if (crtc->cursor) {
+            assigned.push_back(crtc->cursor);
+            backend->log(AQ_LOG_DEBUG, std::format("drm: Using plane {} (type {}) for cursor on CRTC {}", crtc->cursor->id, crtc->cursor->type, crtc->id));
+        }
+    }
+
     success = true;
     return true;
 }
@@ -1743,8 +1756,9 @@ std::vector<SDRMFormat> Aquamarine::CDRMBackend::getRenderableFormats() {
 }
 
 std::vector<SDRMFormat> Aquamarine::CDRMBackend::getCursorFormats() {
-    for (auto const& p : planes) {
-        if (p->type != DRM_PLANE_TYPE_CURSOR)
+    for (const auto& crtc : crtcs) {
+        const auto& p = crtc->cursor;
+        if (!p)
             continue;
 
         if (primary) {
@@ -1800,7 +1814,9 @@ Hyprutils::Memory::CWeakPointer<IBackendImplementation> Aquamarine::CDRMBackend:
 }
 
 bool Aquamarine::SDRMPlane::init(drmModePlane* plane) {
-    id = plane->plane_id;
+    id            = plane->plane_id;
+    possibleCrtcs = plane->possible_crtcs;
+    initialCrtcID = plane->crtc_id;
 
     if (!getDRMPlaneProps(backend->gpu->fd, id, &props))
         return false;
@@ -1867,11 +1883,6 @@ bool Aquamarine::SDRMPlane::init(drmModePlane* plane) {
         auto CRTC = backend->crtcs.at(i);
         if (type == DRM_PLANE_TYPE_PRIMARY && !CRTC->primary) {
             CRTC->primary = self.lock();
-            break;
-        }
-
-        if (type == DRM_PLANE_TYPE_CURSOR && !CRTC->cursor) {
-            CRTC->cursor = self.lock();
             break;
         }
     }
@@ -3105,7 +3116,7 @@ SP<IBackendImplementation> Aquamarine::CDRMOutput::getBackend() {
 }
 
 bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotspot) {
-    if (!connector->crtc)
+    if (!connector->crtc || !connector->crtc->cursor)
         return false;
 
     // already hidden
@@ -3216,6 +3227,9 @@ bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotsp
             return false;
         }
 
+        if (!testCursor(fb, hotspot))
+            return false;
+
         cursorHotspot = hotspot;
         if (cursorMailbox)
             cursorMailbox->store(cursorPos);
@@ -3231,15 +3245,42 @@ bool Aquamarine::CDRMOutput::setCursor(SP<IBuffer> buffer, const Vector2D& hotsp
     return true;
 }
 
-void Aquamarine::CDRMOutput::moveCursor(const Vector2D& coord, bool skipSchedule) {
+bool Aquamarine::CDRMOutput::testCursor(SP<CDRMFB> buffer, const Vector2D& hotspot) {
+    const auto crtc = connector->crtc;
+    if (!crtc || !crtc->cursor)
+        return false;
+    if (crtc->cursor->type != DRM_PLANE_TYPE_OVERLAY)
+        return true;
+    if (!backend->atomic || !backend->sessionActive() || !enabledState || !state->state().enabled || !buffer || buffer->dead)
+        return false;
+
+    // Overlay planes may impose restrictions on cursor placement and clipping.
+    // Test the actual scanout buffer after any import or copy to the display device
+    // before accepting the cursor buffer or position.
+    if (!backend->pauseCommitQueue(crtc->id))
+        return false;
+    CScopeGuard       resume([this, crtc] { backend->resumeCommitQueue(crtc->id); });
+
+    CDRMAtomicRequest request(backend.lock());
+    request.planeProps(crtc->cursor, buffer, crtc->id, cursorPos - hotspot);
+    return request.commit(DRM_MODE_ATOMIC_TEST_ONLY);
+}
+
+bool Aquamarine::CDRMOutput::moveCursor(const Vector2D& coord, bool skipSchedule) {
     cursorPos = coord;
     if (cursorMailbox)
         cursorMailbox->store(coord);
-    // cursorVisible = true;
-    // if (!skipSchedule)
+
+    if (!connector->crtc || !connector->crtc->cursor)
+        return false;
+    const auto crtc   = connector->crtc;
+    const auto buffer = crtc->pendingCursor ? crtc->pendingCursor : (crtc->cursor->backSet ? crtc->cursor->back : crtc->cursor->front);
+    if (cursorVisible && !testCursor(buffer, cursorHotspot))
+        return false;
+
     state->markCommitted(COutputState::AQ_OUTPUT_STATE_CURSOR_POS);
 
-    backend->impl->moveCursor(connector, skipSchedule);
+    return backend->impl->moveCursor(connector, skipSchedule);
 }
 
 void Aquamarine::CDRMOutput::scheduleFrame(const scheduleFrameReason reason) {
@@ -3286,6 +3327,8 @@ void Aquamarine::CDRMOutput::scheduleFrame(const scheduleFrameReason reason) {
 }
 
 Vector2D Aquamarine::CDRMOutput::cursorPlaneSize() {
+    if (connector->crtc && connector->crtc->cursor && connector->crtc->cursor->type == DRM_PLANE_TYPE_OVERLAY)
+        return {-1, -1};
     return backend->drmProps.cursorSize;
 }
 
@@ -3357,7 +3400,8 @@ uint32_t Aquamarine::CDRMOutput::commitCapabilities() const {
         capabilities |= AQ_OUTPUT_COMMIT_CAPABILITY_VRR;
     if (backend->drmProps.supportsAsyncCommit)
         capabilities |= AQ_OUTPUT_COMMIT_CAPABILITY_TEARING;
-    if (connector->crtc && connector->crtc->cursor)
+    // A late position change would bypass the overlay cursor's atomic test.
+    if (connector->crtc && connector->crtc->cursor && connector->crtc->cursor->type == DRM_PLANE_TYPE_CURSOR)
         capabilities |= AQ_OUTPUT_COMMIT_CAPABILITY_LATE_CURSOR;
     return capabilities;
 }

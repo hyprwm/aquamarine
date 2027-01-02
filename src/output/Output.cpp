@@ -30,8 +30,8 @@ Aquamarine::IOutput::SCommitSubmission Aquamarine::IOutput::commitAsync(const SC
     };
 }
 
-void Aquamarine::IOutput::moveCursor(const Hyprutils::Math::Vector2D& coord, bool skipSchedule) {
-    ;
+bool Aquamarine::IOutput::moveCursor(const Hyprutils::Math::Vector2D& coord, bool skipSchedule) {
+    return false;
 }
 
 bool Aquamarine::IOutput::setCursor(Hyprutils::Memory::CSharedPointer<IBuffer> buffer, const Hyprutils::Math::Vector2D& hotspot) {
